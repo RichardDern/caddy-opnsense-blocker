@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -591,6 +592,51 @@ func (s *Store) GetInvestigation(ctx context.Context, ip string) (model.IPInvest
 	return item, true, nil
 }
 
+func (s *Store) GetInvestigationsForIPs(ctx context.Context, ips []string) (map[string]model.IPInvestigation, error) {
+	unique := uniqueNonEmptyStrings(ips)
+	if len(unique) == 0 {
+		return map[string]model.IPInvestigation{}, nil
+	}
+	placeholders := make([]string, len(unique))
+	args := make([]any, 0, len(unique))
+	for index, ip := range unique {
+		placeholders[index] = "?"
+		args = append(args, ip)
+	}
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(
+		`SELECT ip, payload_json, updated_at FROM ip_investigations WHERE ip IN (%s)`,
+		strings.Join(placeholders, ", "),
+	), args...)
+	if err != nil {
+		return nil, fmt.Errorf("query ip investigations: %w", err)
+	}
+	defer rows.Close()
+
+	items := make(map[string]model.IPInvestigation, len(unique))
+	for rows.Next() {
+		var ip string
+		var payload string
+		var updatedAt string
+		if err := rows.Scan(&ip, &payload, &updatedAt); err != nil {
+			return nil, fmt.Errorf("scan ip investigation: %w", err)
+		}
+		var item model.IPInvestigation
+		if err := json.Unmarshal([]byte(payload), &item); err != nil {
+			return nil, fmt.Errorf("decode ip investigation %q: %w", ip, err)
+		}
+		parsed, err := parseTime(updatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse ip investigation updated_at for %q: %w", ip, err)
+		}
+		item.UpdatedAt = parsed
+		items[ip] = item
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate ip investigations: %w", err)
+	}
+	return items, nil
+}
+
 func (s *Store) SaveInvestigation(ctx context.Context, item model.IPInvestigation) error {
 	if item.UpdatedAt.IsZero() {
 		item.UpdatedAt = time.Now().UTC()
@@ -614,6 +660,39 @@ func (s *Store) SaveInvestigation(ctx context.Context, item model.IPInvestigatio
 		return fmt.Errorf("upsert ip investigation %q: %w", item.IP, err)
 	}
 	return nil
+}
+
+func (s *Store) ListRecentUserAgentsForIP(ctx context.Context, ip string, limit int) ([]string, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT user_agent
+		FROM events
+		WHERE client_ip = ? AND TRIM(user_agent) <> ''
+		GROUP BY user_agent
+		ORDER BY MAX(occurred_at) DESC, user_agent ASC
+		LIMIT ?`,
+		ip,
+		limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list recent user agents for ip %q: %w", ip, err)
+	}
+	defer rows.Close()
+
+	items := make([]string, 0, limit)
+	for rows.Next() {
+		var userAgent string
+		if err := rows.Scan(&userAgent); err != nil {
+			return nil, fmt.Errorf("scan recent user agent for ip %q: %w", ip, err)
+		}
+		items = append(items, userAgent)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate recent user agents for ip %q: %w", ip, err)
+	}
+	return items, nil
 }
 
 func (s *Store) GetSourceOffset(ctx context.Context, sourceName string) (model.SourceOffset, bool, error) {
@@ -1084,6 +1163,24 @@ func boolToInt(value bool) int {
 		return 1
 	}
 	return 0
+}
+
+func uniqueNonEmptyStrings(items []string) []string {
+	seen := make(map[string]struct{}, len(items))
+	result := make([]string, 0, len(items))
+	for _, item := range items {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		result = append(result, trimmed)
+	}
+	sort.Strings(result)
+	return result
 }
 
 type queryer interface {
