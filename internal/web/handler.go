@@ -1590,10 +1590,9 @@ const queryLogHTML = `<!doctype html>
       table = new Tabulator('#requests-table', {
         ajaxURL: '/api/events',
         ajaxRequestFunc: ajaxRequest,
-        ajaxResponse: function(url, params, response) {
-          scheduleRefresh();
-          updateControlsSummary();
-          return response.data || response.items || [];
+        dataReceiveParams: {
+          data: 'items',
+          last_page: 'last_page',
         },
         layout: 'fitColumns',
         responsiveLayout: 'hide',
