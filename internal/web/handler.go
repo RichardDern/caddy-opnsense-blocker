@@ -399,6 +399,7 @@ const overviewHTML = `<!doctype html>
         <div class="toolbar-right">
           <label class="toggle"><input id="show-bots-toggle" type="checkbox" checked onchange="toggleKnownBots()">Show known bots</label>
           <label class="toggle"><input id="show-allowed-toggle" type="checkbox" checked onchange="toggleAllowed()">Show allowed</label>
+          <label class="toggle"><input id="show-review-toggle" type="checkbox" onchange="toggleReviewOnly()">Review only</label>
           <div class="meta">Last 24 hours · click a column to sort</div>
         </div>
       </div>
@@ -423,6 +424,7 @@ const overviewHTML = `<!doctype html>
     const storageKeys = {
       showKnownBots: 'caddy-opnsense-blocker.overview.showKnownBots',
       showAllowed: 'caddy-opnsense-blocker.overview.showAllowed',
+      showReviewOnly: 'caddy-opnsense-blocker.overview.showReviewOnly',
       sortKey: 'caddy-opnsense-blocker.overview.sortKey',
       sortDirection: 'caddy-opnsense-blocker.overview.sortDirection',
     };
@@ -439,6 +441,7 @@ const overviewHTML = `<!doctype html>
     let currentSort = loadSortPreference();
     let showKnownBots = loadShowKnownBotsPreference();
     let showAllowed = loadShowAllowedPreference();
+    let showReviewOnly = loadShowReviewOnlyPreference();
 
     function renderStats(data) {
       const stats = [
@@ -495,6 +498,25 @@ const overviewHTML = `<!doctype html>
     function saveShowAllowedPreference(value) {
       try {
         window.localStorage.setItem(storageKeys.showAllowed, value ? 'true' : 'false');
+      } catch (_) {
+      }
+    }
+
+    function loadShowReviewOnlyPreference() {
+      try {
+        const rawValue = window.localStorage.getItem(storageKeys.showReviewOnly);
+        if (rawValue === null) {
+          return false;
+        }
+        return rawValue === 'true';
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function saveShowReviewOnlyPreference(value) {
+      try {
+        window.localStorage.setItem(storageKeys.showReviewOnly, value ? 'true' : 'false');
       } catch (_) {
       }
     }
@@ -593,6 +615,10 @@ const overviewHTML = `<!doctype html>
       if (allowedToggle) {
         allowedToggle.checked = showAllowed;
       }
+      const reviewToggle = document.getElementById('show-review-toggle');
+      if (reviewToggle) {
+        reviewToggle.checked = showReviewOnly;
+      }
       document.querySelectorAll('button[data-sort]').forEach(button => {
         const key = button.dataset.sort;
         const active = key === currentSort.key;
@@ -645,7 +671,7 @@ const overviewHTML = `<!doctype html>
     }
 
     function renderIPs(items) {
-      const filteredItems = items.filter(item => (showKnownBots || !item.bot) && (showAllowed || item.state !== 'allowed'));
+      const filteredItems = items.filter(item => (showKnownBots || !item.bot) && (showAllowed || item.state !== 'allowed') && (!showReviewOnly || item.state === 'review'));
       const rows = sortItems(filteredItems).map(item => [
         '<tr>',
         '  <td class="mono"><div class="ip-cell">' + renderBotChip(item.bot) + '<a href="/ips/' + encodeURIComponent(item.ip) + '">' + escapeHtml(item.ip) + '</a></div></td>',
@@ -658,7 +684,9 @@ const overviewHTML = `<!doctype html>
         '</tr>'
       ].join(''));
       let emptyMessage = 'No IPs seen in the last 24 hours.';
-      if (!showKnownBots && !showAllowed) {
+      if (showReviewOnly) {
+        emptyMessage = 'No review IPs match the current filters in the last 24 hours.';
+      } else if (!showKnownBots && !showAllowed) {
         emptyMessage = 'No non-bot, non-allowed IPs seen in the last 24 hours.';
       } else if (!showKnownBots) {
         emptyMessage = 'No non-bot IPs seen in the last 24 hours.';
@@ -695,6 +723,13 @@ const overviewHTML = `<!doctype html>
       const toggle = document.getElementById('show-allowed-toggle');
       showAllowed = !toggle || toggle.checked;
       saveShowAllowedPreference(showAllowed);
+      render();
+    }
+
+    function toggleReviewOnly() {
+      const toggle = document.getElementById('show-review-toggle');
+      showReviewOnly = !!toggle && toggle.checked;
+      saveShowReviewOnlyPreference(showReviewOnly);
       render();
     }
 
@@ -808,21 +843,21 @@ const ipDetailsHTML = `<!doctype html>
       <div id="investigation" class="kv"></div>
     </section>
     <section class="panel">
-      <h2>Requests from this IP</h2>
-      <table>
-        <thead>
-          <tr><th>Time</th><th>Source</th><th>Host</th><th>Method</th><th>URI</th><th>Status</th><th>Decision</th><th>User agent</th></tr>
-        </thead>
-        <tbody id="events-body"></tbody>
-      </table>
-    </section>
-    <section class="panel">
       <h2>Decisions</h2>
       <table>
         <thead>
           <tr><th>Time</th><th>Kind</th><th>Action</th><th>Reason</th><th>Actor</th></tr>
         </thead>
         <tbody id="decisions-body"></tbody>
+      </table>
+    </section>
+    <section class="panel">
+      <h2>Requests from this IP</h2>
+      <table>
+        <thead>
+          <tr><th>Time</th><th>Source</th><th>Host</th><th>Method</th><th>URI</th><th>Status</th><th>Decision</th><th>User agent</th></tr>
+        </thead>
+        <tbody id="events-body"></tbody>
       </table>
     </section>
     <section class="panel">
