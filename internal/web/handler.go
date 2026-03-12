@@ -55,6 +55,7 @@ func NewHandler(app App) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", h.handleOverviewPage)
+	mux.HandleFunc("/requests", h.handleQueryLogPage)
 	mux.HandleFunc("/queries", h.handleQueryLogPage)
 	mux.HandleFunc("/healthz", h.handleHealth)
 	mux.HandleFunc("/ips/", h.handleIPPage)
@@ -79,7 +80,11 @@ func (h *handler) handleOverviewPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) handleQueryLogPage(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/queries" {
+	if r.URL.Path == "/queries" {
+		http.Redirect(w, r, "/requests", http.StatusMovedPermanently)
+		return
+	}
+	if r.URL.Path != "/requests" {
 		http.NotFound(w, r)
 		return
 	}
@@ -87,7 +92,7 @@ func (h *handler) handleQueryLogPage(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w)
 		return
 	}
-	renderTemplate(w, h.queryLogPage, pageData{Title: "Query Log"})
+	renderTemplate(w, h.queryLogPage, pageData{Title: "Requests Log"})
 }
 
 func (h *handler) handleIPPage(w http.ResponseWriter, r *http.Request) {
@@ -122,10 +127,7 @@ func (h *handler) handleAPIOverview(w http.ResponseWriter, r *http.Request) {
 		hours = 24
 	}
 	since := time.Now().UTC().Add(-time.Duration(hours) * time.Hour)
-	options := model.OverviewOptions{
-		ShowKnownBots: queryBool(r, "show_known_bots", true),
-		ShowAllowed:   queryBool(r, "show_allowed", true),
-	}
+	options := model.OverviewOptions{ShowKnownBots: true, ShowAllowed: true}
 	overview, err := h.app.GetOverview(r.Context(), since, limit, options)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
@@ -144,18 +146,33 @@ func (h *handler) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 	if hours <= 0 {
 		hours = 24
 	}
+	page := queryInt(r, "page", 1)
+	if page <= 0 {
+		page = 1
+	}
 	since := time.Now().UTC().Add(-time.Duration(hours) * time.Hour)
 	options := model.EventListOptions{
 		ShowKnownBots: queryBool(r, "show_known_bots", true),
 		ShowAllowed:   queryBool(r, "show_allowed", true),
 		ReviewOnly:    queryBool(r, "review_only", false),
+		Offset:        (page - 1) * limit,
 	}
-	events, err := h.app.ListEvents(r.Context(), since, limit, options)
+	events, err := h.app.ListEvents(r.Context(), since, limit+1, options)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, events)
+	hasNext := len(events) > limit
+	if hasNext {
+		events = events[:limit]
+	}
+	writeJSON(w, http.StatusOK, model.EventPage{
+		Items:   events,
+		Page:    page,
+		Limit:   limit,
+		HasPrev: page > 1,
+		HasNext: hasNext,
+	})
 }
 
 func (h *handler) handleAPIIPs(w http.ResponseWriter, r *http.Request) {
@@ -481,7 +498,7 @@ const overviewHTML = `<!doctype html>
       </div>
       <nav class="nav">
         <a class="nav-link active" href="/">Dashboard</a>
-        <a class="nav-link" href="/queries">Query Log</a>
+        <a class="nav-link" href="/requests">Requests Log</a>
       </nav>
     </div>
   </header>
@@ -493,13 +510,6 @@ const overviewHTML = `<!doctype html>
       <div class="card review"><div class="muted">Review</div><div class="stat-value">—</div></div>
       <div class="card allowed"><div class="muted">Allowed</div><div class="stat-value">—</div></div>
       <div class="card observed"><div class="muted">Observed</div><div class="stat-value">—</div></div>
-    </section>
-    <section class="panel controls">
-      <div class="controls-group">
-        <label class="toggle"><input id="show-bots-toggle" type="checkbox" checked onchange="toggleKnownBots()">Show known bots</label>
-        <label class="toggle"><input id="show-allowed-toggle" type="checkbox" checked onchange="toggleAllowed()">Show allowed</label>
-      </div>
-      <div class="muted">These filters affect all dashboard charts and top lists.</div>
     </section>
     <section class="dashboard-grid">
       <section class="panel chart-card chart-wide">
@@ -533,7 +543,7 @@ const overviewHTML = `<!doctype html>
     </section>
     <section class="leaders" id="leaderboards">
       <section class="leader-card">
-        <h2>Top IPs by events</h2>
+        <h2>Top bot IPs by events</h2>
         <div class="muted">Last 24 hours</div>
         <ol class="leader-list">
           <li class="leader-item"><div class="leader-main"><span class="mono leader-placeholder">Loading…</span><span class="leader-value leader-placeholder">—</span></div></li>
@@ -542,7 +552,25 @@ const overviewHTML = `<!doctype html>
         </ol>
       </section>
       <section class="leader-card">
-        <h2>Top IPs by traffic</h2>
+        <h2>Top non-bot IPs by events</h2>
+        <div class="muted">Last 24 hours</div>
+        <ol class="leader-list">
+          <li class="leader-item"><div class="leader-main"><span class="mono leader-placeholder">Loading…</span><span class="leader-value leader-placeholder">—</span></div></li>
+          <li class="leader-item"><div class="leader-main"><span class="mono leader-placeholder">Loading…</span><span class="leader-value leader-placeholder">—</span></div></li>
+          <li class="leader-item"><div class="leader-main"><span class="mono leader-placeholder">Loading…</span><span class="leader-value leader-placeholder">—</span></div></li>
+        </ol>
+      </section>
+      <section class="leader-card">
+        <h2>Top bot IPs by traffic</h2>
+        <div class="muted">Last 24 hours</div>
+        <ol class="leader-list">
+          <li class="leader-item"><div class="leader-main"><span class="mono leader-placeholder">Loading…</span><span class="leader-value leader-placeholder">—</span></div></li>
+          <li class="leader-item"><div class="leader-main"><span class="mono leader-placeholder">Loading…</span><span class="leader-value leader-placeholder">—</span></div></li>
+          <li class="leader-item"><div class="leader-main"><span class="mono leader-placeholder">Loading…</span><span class="leader-value leader-placeholder">—</span></div></li>
+        </ol>
+      </section>
+      <section class="leader-card">
+        <h2>Top non-bot IPs by traffic</h2>
         <div class="muted">Last 24 hours</div>
         <ol class="leader-list">
           <li class="leader-item"><div class="leader-main"><span class="mono leader-placeholder">Loading…</span><span class="leader-value leader-placeholder">—</span></div></li>
@@ -573,21 +601,6 @@ const overviewHTML = `<!doctype html>
   <script>
     const recentHours = 24;
     const sourcePalette = ['#38bdf8', '#22c55e', '#f59e0b', '#a78bfa', '#f97316', '#14b8a6', '#ec4899', '#60a5fa', '#84cc16', '#ef4444'];
-    let showKnownBots = loadBooleanPreference('cob.dashboard.showKnownBots', true);
-    let showAllowed = loadBooleanPreference('cob.dashboard.showAllowed', true);
-
-    function loadBooleanPreference(key, fallback) {
-      try {
-        const raw = localStorage.getItem(key);
-        return raw === null ? fallback : raw === 'true';
-      } catch (error) {
-        return fallback;
-      }
-    }
-
-    function saveBooleanPreference(key, value) {
-      localStorage.setItem(key, value ? 'true' : 'false');
-    }
 
     function escapeHtml(value) {
       return String(value ?? '')
@@ -727,8 +740,10 @@ const overviewHTML = `<!doctype html>
 
     function renderLeaderboards(data) {
       const cards = [
-        { title: 'Top IPs by events', subtitle: 'Last 24 hours', body: renderTopIPs(data.top_ips_by_events, 'events') },
-        { title: 'Top IPs by traffic', subtitle: 'Last 24 hours', body: renderTopIPs(data.top_ips_by_traffic, 'traffic') },
+        { title: 'Top bot IPs by events', subtitle: 'Last 24 hours', body: renderTopIPs(data.top_bot_ips_by_events, 'events') },
+        { title: 'Top non-bot IPs by events', subtitle: 'Last 24 hours', body: renderTopIPs(data.top_non_bot_ips_by_events, 'events') },
+        { title: 'Top bot IPs by traffic', subtitle: 'Last 24 hours', body: renderTopIPs(data.top_bot_ips_by_traffic, 'traffic') },
+        { title: 'Top non-bot IPs by traffic', subtitle: 'Last 24 hours', body: renderTopIPs(data.top_non_bot_ips_by_traffic, 'traffic') },
         { title: 'Top sources by events', subtitle: 'Last 24 hours', body: renderTopSources(data.top_sources) },
         { title: 'Top URLs by events', subtitle: 'Last 24 hours', body: renderTopURLs(data.top_urls) },
       ];
@@ -768,7 +783,7 @@ const overviewHTML = `<!doctype html>
         }
       }
       const orderedSources = [...totalsBySource.entries()].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]));
-      legend.innerHTML = orderedSources.map(entry => '<span class="legend-chip"><span class="legend-dot" style="background:' + colorForSource(entry[0]) + '"></span>' + escapeHtml(entry[0]) + '</span>').join('');
+      legend.innerHTML = orderedSources.map(entry => '<span class="legend-chip"><span class="legend-dot" style="background:' + colorForSource(entry[0]) + '"></span>' + escapeHtml(entry[0]) + '<span class="muted">' + escapeHtml(String(entry[1])) + '</span></span>').join('');
 
       const width = 1100;
       const height = 260;
@@ -848,34 +863,8 @@ const overviewHTML = `<!doctype html>
       renderDonut('bots-chart', Array.isArray(data.bots) ? data.bots : [], colors, 'requests');
     }
 
-    function applyToggles() {
-      const botsToggle = document.getElementById('show-bots-toggle');
-      if (botsToggle) {
-        botsToggle.checked = showKnownBots;
-      }
-      const allowedToggle = document.getElementById('show-allowed-toggle');
-      if (allowedToggle) {
-        allowedToggle.checked = showAllowed;
-      }
-    }
-
-    function toggleKnownBots() {
-      const toggle = document.getElementById('show-bots-toggle');
-      showKnownBots = !toggle || toggle.checked;
-      saveBooleanPreference('cob.dashboard.showKnownBots', showKnownBots);
-      refresh();
-    }
-
-    function toggleAllowed() {
-      const toggle = document.getElementById('show-allowed-toggle');
-      showAllowed = !toggle || toggle.checked;
-      saveBooleanPreference('cob.dashboard.showAllowed', showAllowed);
-      refresh();
-    }
-
     async function refresh() {
-      applyToggles();
-      const response = await fetch('/api/overview?hours=' + recentHours + '&limit=10&show_known_bots=' + (showKnownBots ? 'true' : 'false') + '&show_allowed=' + (showAllowed ? 'true' : 'false'));
+      const response = await fetch('/api/overview?hours=' + recentHours + '&limit=10');
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         return;
@@ -886,8 +875,6 @@ const overviewHTML = `<!doctype html>
       renderBots(payload || {});
       renderLeaderboards(payload || {});
     }
-
-    applyToggles();
     refresh();
     setInterval(refresh, 5000);
   </script>
@@ -914,16 +901,23 @@ const queryLogHTML = `<!doctype html>
     a:hover { text-decoration: underline; }
     .muted { color: #94a3b8; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-    .panel { background: #111827; border: 1px solid #334155; border-radius: .85rem; padding: 1rem; overflow: auto; }
+    .panel { background: #111827; border: 1px solid #334155; border-radius: .85rem; padding: 1rem; overflow: hidden; }
     .controls { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
     .controls-group { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
     .toggle { display: inline-flex; align-items: center; gap: .45rem; font-size: .95rem; color: #cbd5e1; }
     .toggle input { margin: 0; }
-    .toolbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: .75rem; flex-wrap: wrap; }
-    table { width: 100%; border-collapse: collapse; min-width: 1024px; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .75rem; flex-wrap: wrap; }
+    .toolbar-actions { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
+    .page-status { color: #cbd5e1; font-size: .92rem; }
+    .table-shell { overflow: hidden; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
     th, td { padding: .6rem .65rem; border-bottom: 1px solid #1e293b; text-align: left; vertical-align: top; }
-    thead th { color: #93c5fd; white-space: nowrap; }
+    thead th { color: #93c5fd; }
     tbody tr:nth-child(even) { background: rgba(15, 23, 42, .55); }
+    th.tight, td.tight { white-space: nowrap; width: 1%; }
+    th.request-col, td.request-cell { width: auto; }
+    td.request-cell { overflow: hidden; }
+    .request-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .status { display: inline-block; padding: .15rem .45rem; border-radius: 999px; font-size: .8rem; background: #1e293b; }
     .status.blocked { background: #7f1d1d; }
     .status.review { background: #78350f; }
@@ -940,6 +934,7 @@ const queryLogHTML = `<!doctype html>
     button { background: #2563eb; color: white; border: 0; cursor: pointer; }
     button.secondary { background: #475569; }
     button.danger { background: #dc2626; }
+    button[disabled] { opacity: .5; cursor: default; }
     .ip-cell { display: flex; align-items: center; gap: .45rem; min-width: 0; }
     .bot-chip { display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; border-radius: 999px; border: 1px solid #334155; background: #0f172a; color: #e2e8f0; font-size: .72rem; font-weight: 700; cursor: help; flex: 0 0 auto; }
     .bot-chip.verified { border-color: #2563eb; }
@@ -956,12 +951,17 @@ const queryLogHTML = `<!doctype html>
     .bot-chip.yandex { background: #dc2626; color: white; }
     .bot-chip.baidu { background: #7c3aed; color: white; }
     .bot-chip.bytespider { background: #111827; color: white; }
+    @media (max-width: 960px) {
+      .toolbar, .controls { align-items: flex-start; }
+      .toolbar-actions, .controls-group { width: 100%; justify-content: flex-start; }
+      th, td { font-size: .88rem; }
+    }
     @media (max-width: 720px) {
       header { padding: .9rem 1rem; }
       main { padding: 1rem; }
       .panel { padding: .85rem; }
-      .controls { align-items: flex-start; }
-      .controls-group { width: 100%; justify-content: flex-start; }
+      .table-shell { overflow-x: auto; }
+      table { min-width: 900px; }
     }
   </style>
 </head>
@@ -974,7 +974,7 @@ const queryLogHTML = `<!doctype html>
       </div>
       <nav class="nav">
         <a class="nav-link" href="/">Dashboard</a>
-        <a class="nav-link active" href="/queries">Query Log</a>
+        <a class="nav-link active" href="/requests">Requests Log</a>
       </nav>
     </div>
   </header>
@@ -984,8 +984,9 @@ const queryLogHTML = `<!doctype html>
         <label class="toggle"><input id="show-bots-toggle" type="checkbox" checked onchange="toggleKnownBots()">Show known bots</label>
         <label class="toggle"><input id="show-allowed-toggle" type="checkbox" checked onchange="toggleAllowed()">Show allowed</label>
         <label class="toggle"><input id="show-review-toggle" type="checkbox" onchange="toggleReviewOnly()">Review only</label>
+        <label class="toggle"><input id="auto-refresh-toggle" type="checkbox" onchange="toggleAutoRefresh()">Auto refresh</label>
       </div>
-      <div class="muted">These filters affect the full Query Log.</div>
+      <div class="muted">These filters affect the full Requests Log.</div>
     </section>
     <section class="panel">
       <div class="toolbar">
@@ -993,32 +994,44 @@ const queryLogHTML = `<!doctype html>
           <h2>Recent requests</h2>
           <div class="muted">Click an IP to open its detail page</div>
         </div>
+        <div class="toolbar-actions">
+          <button class="secondary" type="button" onclick="refreshNow()">Refresh now</button>
+          <div class="page-status" id="page-status">Page 1</div>
+          <button class="secondary" type="button" id="prev-page" onclick="goToPreviousPage()">Previous</button>
+          <button class="secondary" type="button" id="next-page" onclick="goToNextPage()">Next</button>
+        </div>
       </div>
-      <table>
-        <thead>
-          <tr>
-            <th>Time</th>
-            <th>Source</th>
-            <th>IP</th>
-            <th>Method</th>
-            <th>Request</th>
-            <th>Status</th>
-            <th>State</th>
-            <th>Reason</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody id="events-body">
-          <tr><td colspan="9" class="muted">Loading query log…</td></tr>
-        </tbody>
-      </table>
+      <div class="table-shell">
+        <table>
+          <thead>
+            <tr>
+              <th class="tight">Time</th>
+              <th class="tight">Source</th>
+              <th class="tight">IP</th>
+              <th class="tight">Method</th>
+              <th class="request-col">Request</th>
+              <th class="tight">Status</th>
+              <th class="tight">State</th>
+              <th class="tight">Reason</th>
+              <th class="tight">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="events-body">
+            <tr><td colspan="9" class="muted">Loading requests log…</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   </main>
   <script>
     const recentHours = 24;
+    const pageSize = 100;
     let showKnownBots = loadBooleanPreference('cob.dashboard.showKnownBots', true);
     let showAllowed = loadBooleanPreference('cob.dashboard.showAllowed', true);
     let showReviewOnly = loadBooleanPreference('cob.queryLog.showReviewOnly', false);
+    let autoRefresh = loadBooleanPreference('cob.requests.autoRefresh', false);
+    let currentPage = 1;
+    let refreshTimer = null;
 
     function loadBooleanPreference(key, fallback) {
       try {
@@ -1111,23 +1124,67 @@ const queryLogHTML = `<!doctype html>
       document.getElementById('show-bots-toggle').checked = showKnownBots;
       document.getElementById('show-allowed-toggle').checked = showAllowed;
       document.getElementById('show-review-toggle').checked = showReviewOnly;
+      document.getElementById('auto-refresh-toggle').checked = autoRefresh;
+    }
+
+    function updatePager(payload) {
+      const page = Number(payload.page || currentPage || 1);
+      document.getElementById('page-status').textContent = 'Page ' + page;
+      document.getElementById('prev-page').disabled = !payload.has_prev;
+      document.getElementById('next-page').disabled = !payload.has_next;
+    }
+
+    function scheduleRefresh() {
+      if (refreshTimer) {
+        window.clearTimeout(refreshTimer);
+        refreshTimer = null;
+      }
+      if (autoRefresh) {
+        refreshTimer = window.setTimeout(refresh, 5000);
+      }
     }
 
     function toggleKnownBots() {
       showKnownBots = document.getElementById('show-bots-toggle').checked;
       saveBooleanPreference('cob.dashboard.showKnownBots', showKnownBots);
+      currentPage = 1;
       refresh();
     }
 
     function toggleAllowed() {
       showAllowed = document.getElementById('show-allowed-toggle').checked;
       saveBooleanPreference('cob.dashboard.showAllowed', showAllowed);
+      currentPage = 1;
       refresh();
     }
 
     function toggleReviewOnly() {
       showReviewOnly = document.getElementById('show-review-toggle').checked;
       saveBooleanPreference('cob.queryLog.showReviewOnly', showReviewOnly);
+      currentPage = 1;
+      refresh();
+    }
+
+    function toggleAutoRefresh() {
+      autoRefresh = document.getElementById('auto-refresh-toggle').checked;
+      saveBooleanPreference('cob.requests.autoRefresh', autoRefresh);
+      scheduleRefresh();
+    }
+
+    function goToPreviousPage() {
+      if (currentPage <= 1) {
+        return;
+      }
+      currentPage -= 1;
+      refresh();
+    }
+
+    function goToNextPage() {
+      currentPage += 1;
+      refresh();
+    }
+
+    function refreshNow() {
       refresh();
     }
 
@@ -1149,40 +1206,45 @@ const queryLogHTML = `<!doctype html>
       refresh();
     }
 
-    function renderEvents(items) {
-      const rows = (Array.isArray(items) ? items : []).map(item => {
+    function renderEvents(payload) {
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      const rows = items.map(item => {
         const requestLabel = ((item.host || '') ? (item.host + item.uri) : (item.uri || '—'));
         return [
           '<tr>',
-          '  <td>' + escapeHtml(formatDate(item.occurred_at)) + '</td>',
-          '  <td>' + escapeHtml(item.source_name || '—') + '</td>',
-          '  <td class="mono"><div class="ip-cell">' + renderBotChip(item.bot) + '<a href="/ips/' + encodeURIComponent(item.client_ip) + '">' + escapeHtml(item.client_ip || '—') + '</a></div></td>',
-          '  <td><span class="method ' + escapeHtml(methodClass(item.method)) + '">' + escapeHtml(item.method || 'OTHER') + '</span></td>',
-          '  <td class="mono">' + escapeHtml(requestLabel) + '</td>',
-          '  <td>' + escapeHtml(String(item.status || 0)) + '</td>',
-          '  <td><span class="status ' + escapeHtml(item.current_state || 'observed') + '">' + escapeHtml(item.current_state || 'observed') + '</span></td>',
-          '  <td>' + escapeHtml(item.decision_reason || '—') + '</td>',
-          '  <td>' + renderActions(item) + '</td>',
+          '  <td class="tight">' + escapeHtml(formatDate(item.occurred_at)) + '</td>',
+          '  <td class="tight">' + escapeHtml(item.source_name || '—') + '</td>',
+          '  <td class="tight mono"><div class="ip-cell">' + renderBotChip(item.bot) + '<a href="/ips/' + encodeURIComponent(item.client_ip) + '">' + escapeHtml(item.client_ip || '—') + '</a></div></td>',
+          '  <td class="tight"><span class="method ' + escapeHtml(methodClass(item.method)) + '">' + escapeHtml(item.method || 'OTHER') + '</span></td>',
+          '  <td class="request-cell mono"><span class="request-text" title="' + escapeHtml(requestLabel) + '">' + escapeHtml(requestLabel) + '</span></td>',
+          '  <td class="tight">' + escapeHtml(String(item.status || 0)) + '</td>',
+          '  <td class="tight"><span class="status ' + escapeHtml(item.current_state || 'observed') + '">' + escapeHtml(item.current_state || 'observed') + '</span></td>',
+          '  <td class="tight">' + escapeHtml(item.decision_reason || '—') + '</td>',
+          '  <td class="tight">' + renderActions(item) + '</td>',
           '</tr>'
         ].join('');
       });
       document.getElementById('events-body').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="9" class="muted">No requests match the current filters in the last 24 hours.</td></tr>';
+      updatePager(payload || {});
     }
 
     async function refresh() {
       applyToggles();
-      const response = await fetch('/api/events?hours=' + recentHours + '&limit=250&show_known_bots=' + (showKnownBots ? 'true' : 'false') + '&show_allowed=' + (showAllowed ? 'true' : 'false') + '&review_only=' + (showReviewOnly ? 'true' : 'false'));
-      const payload = await response.json().catch(() => []);
+      const response = await fetch('/api/events?hours=' + recentHours + '&limit=' + pageSize + '&page=' + currentPage + '&show_known_bots=' + (showKnownBots ? 'true' : 'false') + '&show_allowed=' + (showAllowed ? 'true' : 'false') + '&review_only=' + (showReviewOnly ? 'true' : 'false'));
+      const payload = await response.json().catch(() => ({ items: [] }));
       if (!response.ok) {
         document.getElementById('events-body').innerHTML = '<tr><td colspan="9" class="muted">' + escapeHtml(payload.error || response.statusText) + '</td></tr>';
+        updatePager({ page: currentPage, has_prev: currentPage > 1, has_next: false });
+        scheduleRefresh();
         return;
       }
+      currentPage = Number(payload.page || currentPage || 1);
       renderEvents(payload);
+      scheduleRefresh();
     }
 
     applyToggles();
     refresh();
-    setInterval(refresh, 5000);
   </script>
 </body>
 </html>`

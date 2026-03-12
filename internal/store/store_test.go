@@ -109,6 +109,12 @@ func TestStoreRecordsEventsAndState(t *testing.T) {
 	if len(overview.TopIPsByEvents) != 1 || overview.TopIPsByEvents[0].IP != event.ClientIP {
 		t.Fatalf("unexpected top ips by events: %+v", overview.TopIPsByEvents)
 	}
+	if len(overview.TopBotIPsByEvents) != 0 {
+		t.Fatalf("expected no bot top ips by events before investigation, got %+v", overview.TopBotIPsByEvents)
+	}
+	if len(overview.TopNonBotIPsByEvents) != 1 || overview.TopNonBotIPsByEvents[0].IP != event.ClientIP {
+		t.Fatalf("unexpected top non-bot ips by events: %+v", overview.TopNonBotIPsByEvents)
+	}
 	if len(overview.TopSources) != 1 || overview.TopSources[0].SourceName != event.SourceName {
 		t.Fatalf("unexpected top sources: %+v", overview.TopSources)
 	}
@@ -252,6 +258,9 @@ func TestStoreOverviewLeaderboardsUseTrafficFromRawJSON(t *testing.T) {
 	if overview.TopIPsByEvents[0].IP != "203.0.113.10" || overview.TopIPsByEvents[0].Events != 2 || overview.TopIPsByEvents[0].TrafficBytes != 3072 {
 		t.Fatalf("unexpected top IP by events row: %+v", overview.TopIPsByEvents[0])
 	}
+	if len(overview.TopNonBotIPsByEvents) < 2 || overview.TopNonBotIPsByEvents[0].IP != "203.0.113.10" || overview.TopNonBotIPsByEvents[0].Events != 2 {
+		t.Fatalf("unexpected top non-bot IP by events rows: %+v", overview.TopNonBotIPsByEvents)
+	}
 	if len(overview.TopIPsByTraffic) < 2 {
 		t.Fatalf("expected at least 2 top IP rows by traffic, got %+v", overview.TopIPsByTraffic)
 	}
@@ -272,6 +281,22 @@ func TestStoreOverviewLeaderboardsUseTrafficFromRawJSON(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("save top bot investigation: %v", err)
 	}
+	refreshedOverview, err := db.GetOverview(ctx, baseTime.Add(-time.Minute), 10, model.OverviewOptions{ShowKnownBots: true, ShowAllowed: true})
+	if err != nil {
+		t.Fatalf("get refreshed overview: %v", err)
+	}
+	if len(refreshedOverview.TopBotIPsByEvents) == 0 || refreshedOverview.TopBotIPsByEvents[0].IP != "203.0.113.10" {
+		t.Fatalf("unexpected top bot IPs by events after investigation: %+v", refreshedOverview.TopBotIPsByEvents)
+	}
+	if len(refreshedOverview.TopNonBotIPsByEvents) == 0 || refreshedOverview.TopNonBotIPsByEvents[0].IP != "203.0.113.20" {
+		t.Fatalf("unexpected top non-bot IPs by events after investigation: %+v", refreshedOverview.TopNonBotIPsByEvents)
+	}
+	if len(refreshedOverview.TopBotIPsByTraffic) == 0 || refreshedOverview.TopBotIPsByTraffic[0].IP != "203.0.113.10" {
+		t.Fatalf("unexpected top bot IPs by traffic after investigation: %+v", refreshedOverview.TopBotIPsByTraffic)
+	}
+	if len(refreshedOverview.TopNonBotIPsByTraffic) == 0 || refreshedOverview.TopNonBotIPsByTraffic[0].IP != "203.0.113.20" {
+		t.Fatalf("unexpected top non-bot IPs by traffic after investigation: %+v", refreshedOverview.TopNonBotIPsByTraffic)
+	}
 	if _, err := db.SetManualOverride(ctx, "203.0.113.20", model.ManualOverrideForceAllow, model.IPStateAllowed, "manual allow"); err != nil {
 		t.Fatalf("set manual override for filter test: %v", err)
 	}
@@ -283,8 +308,20 @@ func TestStoreOverviewLeaderboardsUseTrafficFromRawJSON(t *testing.T) {
 	if len(filtered.TopIPsByEvents) != 0 {
 		t.Fatalf("expected filtered top IPs by events to be empty, got %+v", filtered.TopIPsByEvents)
 	}
+	if len(filtered.TopBotIPsByEvents) != 0 {
+		t.Fatalf("expected filtered top bot IPs by events to be empty, got %+v", filtered.TopBotIPsByEvents)
+	}
+	if len(filtered.TopNonBotIPsByEvents) != 0 {
+		t.Fatalf("expected filtered top non-bot IPs by events to be empty, got %+v", filtered.TopNonBotIPsByEvents)
+	}
 	if len(filtered.TopIPsByTraffic) != 0 {
 		t.Fatalf("expected filtered top IPs by traffic to be empty, got %+v", filtered.TopIPsByTraffic)
+	}
+	if len(filtered.TopBotIPsByTraffic) != 0 {
+		t.Fatalf("expected filtered top bot IPs by traffic to be empty, got %+v", filtered.TopBotIPsByTraffic)
+	}
+	if len(filtered.TopNonBotIPsByTraffic) != 0 {
+		t.Fatalf("expected filtered top non-bot IPs by traffic to be empty, got %+v", filtered.TopNonBotIPsByTraffic)
 	}
 	if len(filtered.TopSources) != 0 {
 		t.Fatalf("expected filtered top sources to be empty, got %+v", filtered.TopSources)
