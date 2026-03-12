@@ -7,6 +7,13 @@ server:
 storage:
   path: ./data/caddy-opnsense-blocker.db
 
+investigation:
+  enabled: true
+  refresh_after: 24h
+  timeout: 8s
+  user_agent: caddy-opnsense-blocker/0.2
+  spamhaus_enabled: true
+
 opnsense:
   enabled: true
   base_url: https://router.example.test

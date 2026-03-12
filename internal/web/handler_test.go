@@ -44,6 +44,14 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	}
 
 	recorder = httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodPost, "/api/ips/203.0.113.10/investigate", strings.NewReader(`{"actor":"tester"}`))
+	request.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("unexpected investigate status: %d body=%s", recorder.Code, recorder.Body.String())
+	}
+
+	recorder = httptest.NewRecorder()
 	request = httptest.NewRequest(http.MethodGet, "/", nil)
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
@@ -105,7 +113,14 @@ func (s *stubApp) GetIPDetails(context.Context, string) (model.IPDetails, error)
 		RecentEvents:   []model.Event{{ID: 1, ClientIP: "203.0.113.10", OccurredAt: now, Decision: model.DecisionActionBlock}},
 		Decisions:      []model.DecisionRecord{{ID: 1, IP: "203.0.113.10", Action: model.DecisionActionBlock, CreatedAt: now}},
 		BackendActions: []model.OPNsenseAction{{ID: 1, IP: "203.0.113.10", Action: "block", Result: "added", CreatedAt: now}},
+		OPNsense:       model.OPNsenseStatus{Configured: true, Present: true, CheckedAt: now},
+		Actions:        model.ActionAvailability{CanUnblock: true},
+		Investigation:  &model.IPInvestigation{IP: "203.0.113.10", UpdatedAt: now},
 	}, nil
+}
+
+func (s *stubApp) InvestigateIP(context.Context, string) (model.IPDetails, error) {
+	return s.GetIPDetails(context.Background(), "203.0.113.10")
 }
 
 func (s *stubApp) ForceBlock(_ context.Context, ip string, actor string, reason string) error {

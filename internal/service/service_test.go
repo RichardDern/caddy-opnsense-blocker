@@ -87,7 +87,7 @@ sources:
 		t.Fatalf("open store: %v", err)
 	}
 	defer database.Close()
-	svc := New(cfg, database, opnsense.NewClient(cfg.OPNsense), log.New(os.Stderr, "", 0))
+	svc := New(cfg, database, opnsense.NewClient(cfg.OPNsense), nil, log.New(os.Stderr, "", 0))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
