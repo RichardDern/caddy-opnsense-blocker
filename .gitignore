@@ -1,4 +1,5 @@
 /data/
 /caddy-opnsense-blocker
+/node_modules/
 /result
 /result-*

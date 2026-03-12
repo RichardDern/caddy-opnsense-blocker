@@ -139,6 +139,12 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(recorder.Body.String(), "Top URLs by events") {
 		t.Fatalf("overview page should expose the top URLs block")
 	}
+	if !strings.Contains(recorder.Body.String(), `/assets/chartjs/chart.umd.min.js`) {
+		t.Fatalf("overview page should load local chart.js assets")
+	}
+	if !strings.Contains(recorder.Body.String(), `function mountDashboardChart(key, canvasId, config)`) {
+		t.Fatalf("overview page should render the Chart.js dashboard helpers")
+	}
 	if !strings.Contains(recorder.Body.String(), "Loading…") {
 		t.Fatalf("overview page should render stable loading placeholders")
 	}
@@ -216,6 +222,13 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK || recorder.Body.Len() == 0 {
 		t.Fatalf("tabulator asset should be served locally: status=%d len=%d", recorder.Code, recorder.Body.Len())
+	}
+
+	recorder = httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodGet, "/assets/chartjs/chart.umd.min.js", nil)
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK || recorder.Body.Len() == 0 {
+		t.Fatalf("chart.js asset should be served locally: status=%d len=%d", recorder.Code, recorder.Body.Len())
 	}
 
 	recorder = httptest.NewRecorder()

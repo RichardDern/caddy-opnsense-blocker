@@ -1,0 +1,13 @@
+{
+  "name": "caddy-opnsense-blocker-web-assets",
+  "private": true,
+  "description": "Frontend vendor asset management for caddy-opnsense-blocker",
+  "packageManager": "npm@10.9.4",
+  "scripts": {
+    "vendor:sync": "node scripts/sync-web-vendors.mjs"
+  },
+  "devDependencies": {
+    "chart.js": "^4.5.1",
+    "tabulator-tables": "^6.3.1"
+  }
+}
