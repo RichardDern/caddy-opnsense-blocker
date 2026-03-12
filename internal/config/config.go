@@ -191,9 +191,6 @@ func (c *Config) applyDefaults() error {
 	if c.Investigation.BackgroundPollInterval.Duration == 0 {
 		c.Investigation.BackgroundPollInterval.Duration = 30 * time.Second
 	}
-	if c.Investigation.BackgroundLookback.Duration == 0 {
-		c.Investigation.BackgroundLookback.Duration = 24 * time.Hour
-	}
 	if c.Investigation.BackgroundBatchSize == 0 {
 		c.Investigation.BackgroundBatchSize = 256
 	}

@@ -15,7 +15,7 @@ investigation:
   spamhaus_enabled: true
   background_workers: 2
   background_poll_interval: 30s
-  background_lookback: 24h
+  background_lookback: 0s
   background_batch_size: 256
 
 opnsense:

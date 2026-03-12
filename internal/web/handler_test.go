@@ -80,6 +80,9 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(recorder.Body.String(), "Show known bots") {
 		t.Fatalf("overview page should expose the known bots toggle")
 	}
+	if !strings.Contains(recorder.Body.String(), "Show allowed") {
+		t.Fatalf("overview page should expose the allowed toggle")
+	}
 	if !strings.Contains(recorder.Body.String(), "localStorage") {
 		t.Fatalf("overview page should persist preferences in localStorage")
 	}
@@ -96,6 +99,9 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	}
 	if strings.Contains(body, `const ip = "\"203.0.113.10\"";`) {
 		t.Fatalf("ip details page still renders a doubly quoted IP")
+	}
+	if strings.Contains(body, `refresh().then(() => investigate());`) {
+		t.Fatalf("ip details page should not auto-refresh investigation on load")
 	}
 }
 

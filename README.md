@@ -9,7 +9,7 @@
 - Persistent local state in SQLite.
 - Local-only web UI with summary cards, a sortable “Recent IPs” view for the last 24 hours, bot badges, and a full request history for each selected address.
 - On-demand IP investigation with persistent caching for bot verification, reverse DNS, RDAP, and Spamhaus lookups.
-- Background IP investigation workers so cached intelligence appears without blocking page loads.
+- Background IP investigation workers so missing cached intelligence appears without blocking page loads.
 - Manual block, unblock, and clear-override actions with OPNsense-aware UI state.
 - OPNsense alias backend with automatic alias creation.
 - Concurrent polling across multiple log files.
@@ -64,7 +64,7 @@ Important points:
 - Each source references exactly one profile.
 - `initial_position: end` means “start following new lines only” on first boot.
 - The `investigation` section controls how long IP enrichment is cached and whether on-demand Spamhaus lookups are enabled.
-- The investigation worker can refresh recent IP intelligence in the background so the dashboard stays fast while bot badges and cached intel keep filling in.
+- The investigation worker fills missing cached intelligence in the background so the dashboard stays fast while bot badges and cached intel keep filling in. Opening an IP details page reuses the cache; the `Refresh investigation` button is the manual override when you explicitly want a new lookup.
 - The web UI should stay bound to a local address such as `127.0.0.1:9080`.
 
 ## Web UI and API
