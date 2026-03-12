@@ -76,6 +76,23 @@ func (s *Service) ListIPs(ctx context.Context, limit int, state string) ([]model
 	return s.store.ListIPStates(ctx, limit, state)
 }
 
+func (s *Service) ListRecentIPs(ctx context.Context, since time.Time, limit int) ([]model.RecentIPRow, error) {
+	items, err := s.store.ListRecentIPRows(ctx, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	for index := range items {
+		state := model.IPState{
+			IP:             items[index].IP,
+			State:          items[index].State,
+			ManualOverride: items[index].ManualOverride,
+		}
+		backend := s.resolveOPNsenseStatus(ctx, state)
+		items[index].Actions = actionAvailability(state, backend)
+	}
+	return items, nil
+}
+
 func (s *Service) GetIPDetails(ctx context.Context, ip string) (model.IPDetails, error) {
 	normalized, err := normalizeIP(ip)
 	if err != nil {
