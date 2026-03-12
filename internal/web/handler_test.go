@@ -77,6 +77,12 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if strings.Contains(recorder.Body.String(), "Recent events") {
 		t.Fatalf("overview page should no longer render recent events block")
 	}
+	if !strings.Contains(recorder.Body.String(), "Show known bots") {
+		t.Fatalf("overview page should expose the known bots toggle")
+	}
+	if !strings.Contains(recorder.Body.String(), "localStorage") {
+		t.Fatalf("overview page should persist preferences in localStorage")
+	}
 
 	recorder = httptest.NewRecorder()
 	request = httptest.NewRequest(http.MethodGet, "/ips/203.0.113.10", nil)
