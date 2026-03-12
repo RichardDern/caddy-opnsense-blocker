@@ -98,7 +98,7 @@ sources:
 	appendLine(t, giteaLogPath, caddyJSONLine("203.0.113.12", "198.51.100.12", "git.example.test", "GET", "/install.php", 404, "curl/8.0", time.Now().UTC()))
 
 		waitFor(t, 3*time.Second, func() bool {
-			overview, err := database.GetOverview(context.Background(), time.Now().UTC().Add(-time.Hour), 10)
+			overview, err := database.GetOverview(context.Background(), time.Now().UTC().Add(-time.Hour), 10, model.OverviewOptions{ShowKnownBots: true, ShowAllowed: true})
 			return err == nil && overview.TotalEvents == 3
 		})
 

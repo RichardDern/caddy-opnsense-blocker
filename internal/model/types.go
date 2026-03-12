@@ -201,6 +201,11 @@ type TopURLRow struct {
 	LastSeenAt   time.Time `json:"last_seen_at"`
 }
 
+type OverviewOptions struct {
+	ShowKnownBots bool
+	ShowAllowed   bool
+}
+
 type SourceOffset struct {
 	SourceName string
 	Path       string

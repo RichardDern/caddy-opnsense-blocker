@@ -47,6 +47,16 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	}
 
 	recorder = httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodGet, "/api/overview?hours=24&limit=10&show_known_bots=false&show_allowed=false", nil)
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("unexpected filtered overview status: %d", recorder.Code)
+	}
+	if app.lastOverviewOptions.ShowKnownBots || app.lastOverviewOptions.ShowAllowed {
+		t.Fatalf("overview filter options were not forwarded correctly: %+v", app.lastOverviewOptions)
+	}
+
+	recorder = httptest.NewRecorder()
 	request = httptest.NewRequest(http.MethodPost, "/api/ips/203.0.113.10/block", strings.NewReader(`{"reason":"test reason","actor":"tester"}`))
 	request.Header.Set("Content-Type", "application/json")
 	handler.ServeHTTP(recorder, request)
@@ -92,6 +102,9 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(recorder.Body.String(), "Top URLs by events") {
 		t.Fatalf("overview page should expose the top URLs block")
 	}
+	if !strings.Contains(recorder.Body.String(), "These two filters affect both the leaderboards and the Recent IPs list") {
+		t.Fatalf("overview page should explain the scope of the shared filters")
+	}
 	if !strings.Contains(recorder.Body.String(), "Show allowed") {
 		t.Fatalf("overview page should expose the allowed toggle")
 	}
@@ -130,10 +143,12 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 }
 
 type stubApp struct {
-	lastAction string
+	lastAction          string
+	lastOverviewOptions model.OverviewOptions
 }
 
-func (s *stubApp) GetOverview(context.Context, time.Time, int) (model.Overview, error) {
+func (s *stubApp) GetOverview(_ context.Context, _ time.Time, _ int, options model.OverviewOptions) (model.Overview, error) {
+	s.lastOverviewOptions = options
 	now := time.Now().UTC()
 	return model.Overview{
 		TotalEvents: 1,
@@ -183,12 +198,12 @@ func (s *stubApp) GetOverview(context.Context, time.Time, int) (model.Overview, 
 }
 
 func (s *stubApp) ListEvents(ctx context.Context, limit int) ([]model.Event, error) {
-	overview, _ := s.GetOverview(ctx, time.Time{}, limit)
+	overview, _ := s.GetOverview(ctx, time.Time{}, limit, model.OverviewOptions{ShowKnownBots: true, ShowAllowed: true})
 	return overview.RecentEvents, nil
 }
 
 func (s *stubApp) ListIPs(ctx context.Context, limit int, state string) ([]model.IPState, error) {
-	overview, _ := s.GetOverview(ctx, time.Time{}, limit)
+	overview, _ := s.GetOverview(ctx, time.Time{}, limit, model.OverviewOptions{ShowKnownBots: true, ShowAllowed: true})
 	return overview.RecentIPs, nil
 }
 

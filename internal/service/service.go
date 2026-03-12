@@ -91,8 +91,8 @@ func (s *Service) Run(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) GetOverview(ctx context.Context, since time.Time, limit int) (model.Overview, error) {
-	overview, err := s.store.GetOverview(ctx, since, limit)
+func (s *Service) GetOverview(ctx context.Context, since time.Time, limit int, options model.OverviewOptions) (model.Overview, error) {
+	overview, err := s.store.GetOverview(ctx, since, limit, options)
 	if err != nil {
 		return model.Overview{}, err
 	}

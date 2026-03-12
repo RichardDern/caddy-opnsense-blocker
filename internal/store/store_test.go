@@ -99,7 +99,7 @@ func TestStoreRecordsEventsAndState(t *testing.T) {
 		t.Fatalf("unexpected source offset: found=%v offset=%+v", found, offset)
 	}
 
-	overview, err := db.GetOverview(ctx, occurredAt.Add(-time.Hour), 10)
+	overview, err := db.GetOverview(ctx, occurredAt.Add(-time.Hour), 10, model.OverviewOptions{ShowKnownBots: true, ShowAllowed: true})
 	if err != nil {
 		t.Fatalf("get overview: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestStoreOverviewLeaderboardsUseTrafficFromRawJSON(t *testing.T) {
 		}
 	}
 
-	overview, err := db.GetOverview(ctx, baseTime.Add(-time.Minute), 10)
+	overview, err := db.GetOverview(ctx, baseTime.Add(-time.Minute), 10, model.OverviewOptions{ShowKnownBots: true, ShowAllowed: true})
 	if err != nil {
 		t.Fatalf("get overview: %v", err)
 	}
@@ -263,5 +263,33 @@ func TestStoreOverviewLeaderboardsUseTrafficFromRawJSON(t *testing.T) {
 	}
 	if len(overview.TopURLs) == 0 || overview.TopURLs[0].URI != "/wp-login.php" || overview.TopURLs[0].Events != 2 {
 		t.Fatalf("unexpected top url rows: %+v", overview.TopURLs)
+	}
+
+	if err := db.SaveInvestigation(ctx, model.IPInvestigation{
+		IP:        "203.0.113.10",
+		UpdatedAt: baseTime,
+		Bot:       &model.BotMatch{Name: "Googlebot", ProviderID: "google_official", Verified: true},
+	}); err != nil {
+		t.Fatalf("save top bot investigation: %v", err)
+	}
+	if _, err := db.SetManualOverride(ctx, "203.0.113.20", model.ManualOverrideForceAllow, model.IPStateAllowed, "manual allow"); err != nil {
+		t.Fatalf("set manual override for filter test: %v", err)
+	}
+
+	filtered, err := db.GetOverview(ctx, baseTime.Add(-time.Minute), 10, model.OverviewOptions{ShowKnownBots: false, ShowAllowed: false})
+	if err != nil {
+		t.Fatalf("get filtered overview: %v", err)
+	}
+	if len(filtered.TopIPsByEvents) != 0 {
+		t.Fatalf("expected filtered top IPs by events to be empty, got %+v", filtered.TopIPsByEvents)
+	}
+	if len(filtered.TopIPsByTraffic) != 0 {
+		t.Fatalf("expected filtered top IPs by traffic to be empty, got %+v", filtered.TopIPsByTraffic)
+	}
+	if len(filtered.TopSources) != 0 {
+		t.Fatalf("expected filtered top sources to be empty, got %+v", filtered.TopSources)
+	}
+	if len(filtered.TopURLs) != 0 {
+		t.Fatalf("expected filtered top urls to be empty, got %+v", filtered.TopURLs)
 	}
 }

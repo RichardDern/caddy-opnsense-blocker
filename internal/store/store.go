@@ -225,6 +225,23 @@ func (s *Store) RecordEvent(ctx context.Context, event *model.Event) error {
 
 const responseBytesExpression = `CASE WHEN json_valid(e.raw_json) THEN CAST(COALESCE(json_extract(e.raw_json, '$.size'), 0) AS INTEGER) ELSE 0 END`
 
+func overviewFilterQueryParts(options model.OverviewOptions) (joins []string, clauses []string) {
+	if !options.ShowAllowed {
+		joins = append(joins, `LEFT JOIN ip_state s ON s.ip = e.client_ip`)
+		clauses = append(clauses, `COALESCE(s.state, '') <> '`+string(model.IPStateAllowed)+`'`)
+	}
+	if !options.ShowKnownBots {
+		clauses = append(clauses, `NOT EXISTS (
+			SELECT 1
+			FROM ip_investigations i
+			WHERE i.ip = e.client_ip
+			  AND json_valid(i.payload_json)
+			  AND json_type(i.payload_json, '$.bot') IS NOT NULL
+		)`)
+	}
+	return joins, clauses
+}
+
 func (s *Store) AddDecision(ctx context.Context, decision *model.DecisionRecord) error {
 	if decision == nil {
 		return errors.New("nil decision record")
@@ -372,7 +389,7 @@ func (s *Store) ClearManualOverride(ctx context.Context, ip string, reason strin
 	return current, nil
 }
 
-func (s *Store) GetOverview(ctx context.Context, since time.Time, limit int) (model.Overview, error) {
+func (s *Store) GetOverview(ctx context.Context, since time.Time, limit int, options model.OverviewOptions) (model.Overview, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -407,19 +424,19 @@ func (s *Store) GetOverview(ctx context.Context, since time.Time, limit int) (mo
 	if err != nil {
 		return model.Overview{}, err
 	}
-	topIPsByEvents, err := s.listTopIPRows(ctx, since, limit, "events")
+	topIPsByEvents, err := s.listTopIPRows(ctx, since, limit, "events", options)
 	if err != nil {
 		return model.Overview{}, err
 	}
-	topIPsByTraffic, err := s.listTopIPRows(ctx, since, limit, "traffic")
+	topIPsByTraffic, err := s.listTopIPRows(ctx, since, limit, "traffic", options)
 	if err != nil {
 		return model.Overview{}, err
 	}
-	topSources, err := s.listTopSourceRows(ctx, since, limit)
+	topSources, err := s.listTopSourceRows(ctx, since, limit, options)
 	if err != nil {
 		return model.Overview{}, err
 	}
-	topURLs, err := s.listTopURLRows(ctx, since, limit)
+	topURLs, err := s.listTopURLRows(ctx, since, limit, options)
 	if err != nil {
 		return model.Overview{}, err
 	}
@@ -432,20 +449,27 @@ func (s *Store) GetOverview(ctx context.Context, since time.Time, limit int) (mo
 	return overview, nil
 }
 
-func (s *Store) listTopIPRows(ctx context.Context, since time.Time, limit int, orderBy string) ([]model.TopIPRow, error) {
+func (s *Store) listTopIPRows(ctx context.Context, since time.Time, limit int, orderBy string, options model.OverviewOptions) ([]model.TopIPRow, error) {
 	if limit <= 0 {
 		limit = 10
 	}
+	joins, clauses := overviewFilterQueryParts(options)
 	query := fmt.Sprintf(`
 		SELECT e.client_ip,
 		       COUNT(*) AS event_count,
 		       COALESCE(SUM(%s), 0) AS traffic_bytes,
 		       MAX(e.occurred_at) AS last_seen_at
 		FROM events e`, responseBytesExpression)
+	if len(joins) > 0 {
+		query += ` ` + strings.Join(joins, ` `)
+	}
 	args := make([]any, 0, 2)
 	if !since.IsZero() {
-		query += ` WHERE e.occurred_at >= ?`
+		clauses = append([]string{`e.occurred_at >= ?`}, clauses...)
 		args = append(args, formatTime(since))
+	}
+	if len(clauses) > 0 {
+		query += ` WHERE ` + strings.Join(clauses, ` AND `)
 	}
 	query += ` GROUP BY e.client_ip`
 	switch orderBy {
@@ -483,20 +507,27 @@ func (s *Store) listTopIPRows(ctx context.Context, since time.Time, limit int, o
 	return items, nil
 }
 
-func (s *Store) listTopSourceRows(ctx context.Context, since time.Time, limit int) ([]model.TopSourceRow, error) {
+func (s *Store) listTopSourceRows(ctx context.Context, since time.Time, limit int, options model.OverviewOptions) ([]model.TopSourceRow, error) {
 	if limit <= 0 {
 		limit = 10
 	}
+	joins, clauses := overviewFilterQueryParts(options)
 	query := fmt.Sprintf(`
 		SELECT e.source_name,
 		       COUNT(*) AS event_count,
 		       COALESCE(SUM(%s), 0) AS traffic_bytes,
 		       MAX(e.occurred_at) AS last_seen_at
 		FROM events e`, responseBytesExpression)
+	if len(joins) > 0 {
+		query += ` ` + strings.Join(joins, ` `)
+	}
 	args := make([]any, 0, 2)
 	if !since.IsZero() {
-		query += ` WHERE e.occurred_at >= ?`
+		clauses = append([]string{`e.occurred_at >= ?`}, clauses...)
 		args = append(args, formatTime(since))
+	}
+	if len(clauses) > 0 {
+		query += ` WHERE ` + strings.Join(clauses, ` AND `)
 	}
 	query += ` GROUP BY e.source_name ORDER BY event_count DESC, traffic_bytes DESC, last_seen_at DESC, e.source_name ASC LIMIT ?`
 	args = append(args, limit)
@@ -527,10 +558,11 @@ func (s *Store) listTopSourceRows(ctx context.Context, since time.Time, limit in
 	return items, nil
 }
 
-func (s *Store) listTopURLRows(ctx context.Context, since time.Time, limit int) ([]model.TopURLRow, error) {
+func (s *Store) listTopURLRows(ctx context.Context, since time.Time, limit int, options model.OverviewOptions) ([]model.TopURLRow, error) {
 	if limit <= 0 {
 		limit = 10
 	}
+	joins, clauses := overviewFilterQueryParts(options)
 	query := fmt.Sprintf(`
 		SELECT e.host,
 		       e.uri,
@@ -538,10 +570,16 @@ func (s *Store) listTopURLRows(ctx context.Context, since time.Time, limit int) 
 		       COALESCE(SUM(%s), 0) AS traffic_bytes,
 		       MAX(e.occurred_at) AS last_seen_at
 		FROM events e`, responseBytesExpression)
+	if len(joins) > 0 {
+		query += ` ` + strings.Join(joins, ` `)
+	}
 	args := make([]any, 0, 2)
 	if !since.IsZero() {
-		query += ` WHERE e.occurred_at >= ?`
+		clauses = append([]string{`e.occurred_at >= ?`}, clauses...)
 		args = append(args, formatTime(since))
+	}
+	if len(clauses) > 0 {
+		query += ` WHERE ` + strings.Join(clauses, ` AND `)
 	}
 	query += ` GROUP BY e.host, e.uri ORDER BY event_count DESC, traffic_bytes DESC, last_seen_at DESC, e.host ASC, e.uri ASC LIMIT ?`
 	args = append(args, limit)

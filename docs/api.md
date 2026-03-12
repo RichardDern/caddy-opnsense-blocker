@@ -37,6 +37,14 @@ Query parameters:
   - optional
   - default: `24`
   - used for the top activity leaderboards returned in the same payload
+- `show_known_bots`
+  - optional
+  - default: `true`
+  - when `false`, the leaderboards exclude IPs currently identified as known bots
+- `show_allowed`
+  - optional
+  - default: `true`
+  - when `false`, the leaderboards exclude IPs whose current state is `allowed`
 
 Main response fields:
 
