@@ -8,6 +8,7 @@
   },
   "devDependencies": {
     "chart.js": "^4.5.1",
+    "simple-datatables": "^9.2.2",
     "tabulator-tables": "^6.3.1"
   }
 }

@@ -205,26 +205,29 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(queryLogBody, `id="column-source"`) || !strings.Contains(queryLogBody, `id="column-reason"`) || !strings.Contains(queryLogBody, `id="column-user_agent"`) {
 		t.Fatalf("requests log page should expose column visibility controls")
 	}
-	if !strings.Contains(queryLogBody, `visible: isColumnVisible('method')`) || !strings.Contains(queryLogBody, `visible: isColumnVisible('actions')`) {
+	if !strings.Contains(queryLogBody, `hidden: !isColumnVisible('method')`) || !strings.Contains(queryLogBody, `hidden: !isColumnVisible('actions')`) {
 		t.Fatalf("requests log page should initialize optional columns from saved visibility preferences")
 	}
 	if strings.Contains(queryLogBody, `id="controls-summary"`) {
 		t.Fatalf("requests log page should no longer expose the active filters summary line")
 	}
-	if !strings.Contains(queryLogBody, `id="requests-table"`) {
-		t.Fatalf("requests log page should render the tabulator mount point")
+	if !strings.Contains(queryLogBody, `<table id="requests-table">`) {
+		t.Fatalf("requests log page should render a real table element")
 	}
-	if !strings.Contains(queryLogBody, `function applySnapshot(payload)`) || !strings.Contains(queryLogBody, `new EventSource(buildStreamURL({ once: false }))`) || !strings.Contains(queryLogBody, `function requestSnapshotOnce()`) {
+	if !strings.Contains(queryLogBody, `function applySnapshot(payload, options)`) || !strings.Contains(queryLogBody, `new EventSource(buildEventsURL('/api/events/stream', { once: false }))`) || !strings.Contains(queryLogBody, `async function loadSnapshotOnce(options)`) {
 		t.Fatalf("requests log page should use snapshot-based SSE live updates")
 	}
-	if !strings.Contains(queryLogBody, `function patchRemoteReloadBehavior()`) || !strings.Contains(queryLogBody, `return this.table.replaceData();`) {
-		t.Fatalf("requests log page should patch remote tabulator reloads to preserve position")
+	if !strings.Contains(queryLogBody, `new simpleDatatables.DataTable('#requests-table'`) || !strings.Contains(queryLogBody, `.datatable-table`) {
+		t.Fatalf("requests log page should use simple-datatables")
 	}
 	if !strings.Contains(queryLogBody, "Live updates") {
 		t.Fatalf("requests log page should expose the live updates toggle")
 	}
-	if !strings.Contains(queryLogBody, `/assets/tabulator/tabulator.min.js`) || !strings.Contains(queryLogBody, `/assets/tabulator/tabulator_midnight.min.css`) {
-		t.Fatalf("requests log page should load local tabulator assets")
+	if !strings.Contains(queryLogBody, `/assets/simple-datatables/simple-datatables.js`) || !strings.Contains(queryLogBody, `/assets/simple-datatables/style.css`) {
+		t.Fatalf("requests log page should load local simple-datatables assets")
+	}
+	if strings.Contains(queryLogBody, `/assets/tabulator/tabulator.min.js`) || strings.Contains(queryLogBody, `/assets/tabulator/tabulator_midnight.min.css`) {
+		t.Fatalf("requests log page should no longer load tabulator assets")
 	}
 	if !strings.Contains(queryLogBody, `.status-code`) || strings.Contains(queryLogBody, `.status-pill`) {
 		t.Fatalf("requests log page should use the simplified status styling")
@@ -232,17 +235,24 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(queryLogBody, `function actionIconSVG(kind)`) || strings.Contains(queryLogBody, `🔓`) || strings.Contains(queryLogBody, `⛔`) {
 		t.Fatalf("requests log page should use compact SVG action icons")
 	}
-	if !strings.Contains(queryLogBody, `.tabulator .tabulator-tableholder .tabulator-table { min-width: 100% !important; width: 100% !important; }`) {
-		t.Fatalf("requests log page should keep the tabulator body at full width")
+	if !strings.Contains(queryLogBody, `.table-shell`) || !strings.Contains(queryLogBody, `.datatable-wrapper`) {
+		t.Fatalf("requests log page should style the simple-datatables wrapper")
 	}
 	if !strings.Contains(queryLogBody, "Source") || !strings.Contains(queryLogBody, "Bots") || !strings.Contains(queryLogBody, "HTTP status") {
 		t.Fatalf("requests log page should expose source, bot, and status filters")
 	}
 	recorder = httptest.NewRecorder()
-	request = httptest.NewRequest(http.MethodGet, "/assets/tabulator/tabulator.min.js", nil)
+	request = httptest.NewRequest(http.MethodGet, "/assets/simple-datatables/simple-datatables.js", nil)
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK || recorder.Body.Len() == 0 {
-		t.Fatalf("tabulator asset should be served locally: status=%d len=%d", recorder.Code, recorder.Body.Len())
+		t.Fatalf("simple-datatables script should be served locally: status=%d len=%d", recorder.Code, recorder.Body.Len())
+	}
+
+	recorder = httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodGet, "/assets/simple-datatables/style.css", nil)
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK || recorder.Body.Len() == 0 {
+		t.Fatalf("simple-datatables stylesheet should be served locally: status=%d len=%d", recorder.Code, recorder.Body.Len())
 	}
 
 	recorder = httptest.NewRecorder()

@@ -41,6 +41,22 @@ async function main() {
     resolve(rootDir, 'internal/web/assets/chartjs/LICENSE-chartjs'),
     'Generated from npm package chart.js.',
   );
+
+  await copyAsset(
+    resolve(rootDir, 'node_modules/simple-datatables/dist/umd/simple-datatables.js'),
+    resolve(rootDir, 'internal/web/assets/simple-datatables/simple-datatables.js'),
+    '/* Generated from npm package simple-datatables. Run npm run vendor:sync to refresh. */',
+  );
+  await copyAsset(
+    resolve(rootDir, 'node_modules/simple-datatables/dist/style.css'),
+    resolve(rootDir, 'internal/web/assets/simple-datatables/style.css'),
+    '/* Generated from npm package simple-datatables. Run npm run vendor:sync to refresh. */',
+  );
+  await copyAsset(
+    resolve(rootDir, 'node_modules/simple-datatables/LICENSE'),
+    resolve(rootDir, 'internal/web/assets/simple-datatables/LICENSE-simple-datatables'),
+    'Generated from npm package simple-datatables.',
+  );
 }
 
 main().catch(error => {

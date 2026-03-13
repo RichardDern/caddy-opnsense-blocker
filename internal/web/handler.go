@@ -161,6 +161,7 @@ type eventPageRequest struct {
 	Hours   int
 	Limit   int
 	Page    int
+	Full    bool
 	Options model.EventListOptions
 }
 
@@ -182,6 +183,7 @@ func parseEventPageRequest(r *http.Request) eventPageRequest {
 		Hours: hours,
 		Limit: limit,
 		Page:  page,
+		Full:  queryBool(r, "full", false),
 		Options: model.EventListOptions{
 			ShowKnownBots: queryBool(r, "show_known_bots", true),
 			ShowAllowed:   queryBool(r, "show_allowed", true),
@@ -201,6 +203,37 @@ func parseEventPageRequest(r *http.Request) eventPageRequest {
 
 func (h *handler) loadEventPage(ctx context.Context, request eventPageRequest) (model.EventPage, error) {
 	since := time.Now().UTC().Add(-time.Duration(request.Hours) * time.Hour)
+	if request.Full {
+		totalItems, err := h.app.CountEvents(ctx, since, request.Options)
+		if err != nil {
+			return model.EventPage{}, err
+		}
+		limit := 0
+		if totalItems > 0 {
+			maxInt := int(^uint(0) >> 1)
+			if totalItems > int64(maxInt) {
+				limit = maxInt
+			} else {
+				limit = int(totalItems)
+			}
+		}
+		request.Options.Offset = 0
+		events, err := h.app.ListEvents(ctx, since, limit, request.Options)
+		if err != nil {
+			return model.EventPage{}, err
+		}
+		return model.EventPage{
+			Items:      events,
+			Data:       events,
+			Page:       1,
+			Limit:      limit,
+			HasPrev:    false,
+			HasNext:    false,
+			LastPage:   1,
+			TotalItems: totalItems,
+		}, nil
+	}
+
 	events, err := h.app.ListEvents(ctx, since, request.Limit+1, request.Options)
 	if err != nil {
 		return model.EventPage{}, err
@@ -1216,7 +1249,7 @@ const queryLogHTML = `<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ .Title }}</title>
-  <link rel="stylesheet" href="/assets/tabulator/tabulator_midnight.min.css">
+  <link rel="stylesheet" href="/assets/simple-datatables/style.css">
   <style>
     :root { color-scheme: dark; }
     body { font-family: system-ui, sans-serif; margin: 0; background: linear-gradient(180deg, #0f172a 0%, #020617 100%); color: #e2e8f0; }
@@ -1254,7 +1287,7 @@ const queryLogHTML = `<!doctype html>
     .panel-actions { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
     .panel-actions .spacer { flex: 1; }
     .table-panel { padding: 1rem; }
-    .tabulator-shell { border: 1px solid #1e293b; border-radius: .75rem; overflow: hidden; width: 100%; }
+    .table-shell { border: 1px solid #1e293b; border-radius: .75rem; overflow: hidden; width: 100%; }
     #requests-table { width: 100%; }
     button { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; border-radius: .45rem; padding: .3rem .75rem; font-size: .9rem; white-space: nowrap; background: #2563eb; color: white; border: 0; cursor: pointer; }
     button.secondary { background: #475569; }
@@ -1295,26 +1328,36 @@ const queryLogHTML = `<!doctype html>
     .action-icon svg { width: .9rem; height: .9rem; display: block; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
     .action-icon.block { background: #3f0b14; border-color: #7f1d1d; color: #fecaca; }
     .action-icon.unblock { background: #172033; border-color: #334155; color: #cbd5e1; }
-    .tabulator { background: transparent; border: 0; font-size: .92rem; width: 100% !important; }
-    .tabulator .tabulator-header { background: #0f172a; border-bottom: 1px solid #334155; }
-    .tabulator .tabulator-header .tabulator-header-contents { width: 100% !important; }
-    .tabulator .tabulator-header .tabulator-header-contents .tabulator-headers { display: block; min-width: 100% !important; width: 100% !important; }
-    .tabulator .tabulator-header .tabulator-col { background: #0f172a; border-right: 1px solid #1e293b; }
-    .tabulator .tabulator-header .tabulator-col.tabulator-sortable:hover { background: #111827; }
-    .tabulator .tabulator-header .tabulator-col .tabulator-col-content { padding: .75rem .65rem; }
-    .tabulator .tabulator-header .tabulator-col .tabulator-col-title { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
-    .tabulator .tabulator-row { background: #111827; border-bottom: 1px solid #1e293b; }
-    .tabulator .tabulator-row:nth-child(even) { background: rgba(15, 23, 42, .55); }
-    .tabulator .tabulator-tableholder .tabulator-row:hover { background: rgba(30, 41, 59, .82) !important; }
-    .tabulator .tabulator-tableholder { width: 100% !important; }
-    .tabulator .tabulator-tableholder .tabulator-table { min-width: 100% !important; width: 100% !important; }
-    .tabulator .tabulator-cell { padding: .55rem .65rem; border-right: 1px solid #1e293b; color: #e2e8f0; }
-    .tabulator .tabulator-footer { background: #0b1120; border-top: 1px solid #334155; color: #cbd5e1; }
-    .tabulator .tabulator-footer .tabulator-paginator { color: #cbd5e1; }
-    .tabulator .tabulator-footer .tabulator-page { background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: .45rem; }
-    .tabulator .tabulator-footer .tabulator-page.active { background: #2563eb; border-color: transparent; color: white; }
-    .tabulator .tabulator-footer .tabulator-page:disabled { opacity: .5; }
-    .tabulator-placeholder { padding: 1rem; color: #94a3b8; }
+    .datatable-wrapper { width: 100%; color: #e2e8f0; }
+    .datatable-top { display: none; }
+    .datatable-bottom { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .8rem 1rem; background: #0b1120; border-top: 1px solid #334155; }
+    .datatable-info { margin: 0; color: #94a3b8; font-size: .86rem; }
+    .datatable-pagination ul { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+    .datatable-pagination li { float: none; }
+    .datatable-pagination a,
+    .datatable-pagination button { border: 1px solid #334155; border-radius: .45rem; background: #0f172a; color: #e2e8f0; }
+    .datatable-pagination a:hover,
+    .datatable-pagination button:hover,
+    .datatable-pagination .datatable-active a,
+    .datatable-pagination .datatable-active button { background: #2563eb; color: #fff; border-color: transparent; }
+    .datatable-pagination .datatable-disabled a,
+    .datatable-pagination .datatable-disabled button { opacity: .45; }
+    .datatable-table { width: 100%; table-layout: fixed; background: #111827; color: #e2e8f0; }
+    .datatable-table > thead > tr > th,
+    .datatable-table > tbody > tr > td { padding: .55rem .65rem; border-bottom: 1px solid #1e293b; }
+    .datatable-table > thead > tr > th { background: #0f172a; border-bottom: 1px solid #334155; font-size: .88rem; white-space: nowrap; }
+    .datatable-table > tbody > tr:nth-child(even) { background: rgba(15, 23, 42, .55); }
+    .datatable-table > tbody > tr:hover { background: rgba(30, 41, 59, .82); }
+    .datatable-sorter::before { border-top-color: #94a3b8; }
+    .datatable-sorter::after { border-bottom-color: #94a3b8; }
+    .datatable-empty { padding: 1rem; color: #94a3b8; }
+    .col-tight { white-space: nowrap; width: 1%; }
+    .col-center { text-align: center; }
+    .col-fluid { min-width: 0; max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .col-fluid a,
+    .col-fluid span,
+    .col-fluid div { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .col-actions { white-space: nowrap; width: 1%; text-align: center; }
     @media (max-width: 960px) {
       .toolbar, .panel-actions { align-items: flex-start; }
       .toolbar-actions, .panel-actions, .filters-grid { width: 100%; }
@@ -1324,9 +1367,9 @@ const queryLogHTML = `<!doctype html>
       main { padding: 1rem; }
       .filters-grid { grid-template-columns: 1fr; }
       .toolbar-actions { justify-content: flex-start; }
-      .tabulator { font-size: .88rem; }
-      .tabulator .tabulator-header .tabulator-col .tabulator-col-content,
-      .tabulator .tabulator-cell { padding-left: .5rem; padding-right: .5rem; }
+      .datatable-bottom { padding: .75rem; }
+      .datatable-table > thead > tr > th,
+      .datatable-table > tbody > tr > td { padding-left: .5rem; padding-right: .5rem; }
     }
   </style>
 </head>
@@ -1347,7 +1390,7 @@ const queryLogHTML = `<!doctype html>
     <details class="panel controls-panel" id="options-panel">
       <summary>Filters, pagination, and columns</summary>
       <div class="controls-body">
-        <div class="controls-help muted">Sort by clicking a column header. Use Ctrl/Cmd-click for multi-select filters. Filters remain server-side, while Tabulator handles rendering and pagination.</div>
+        <div class="controls-help muted">Sort by clicking a column header. Use Ctrl/Cmd-click for multi-select filters. Filters remain server-side. Sorting and pagination stay local to the page.</div>
         <form class="filters-grid" id="controls-form" onsubmit="applyFilters(event)">
           <div class="field">
             <label for="source-filter">Source</label>
@@ -1470,15 +1513,33 @@ const queryLogHTML = `<!doctype html>
         </div>
       </div>
       <div class="muted" id="table-status"></div>
-      <div class="tabulator-shell">
-        <div id="requests-table"></div>
+      <div class="table-shell">
+        <table id="requests-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>IP</th>
+              <th>Method</th>
+              <th>Source</th>
+              <th>Request</th>
+              <th>User-Agent</th>
+              <th>Status</th>
+              <th>State</th>
+              <th>Reason</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
       </div>
     </section>
   </main>
-  <script src="/assets/tabulator/tabulator.min.js"></script>
+  <script src="/assets/simple-datatables/simple-datatables.js"></script>
   <script>
     const recentHours = 24;
     const defaultVisibleColumns = { method: true, source: true, user_agent: false, status: true, state: true, reason: true, actions: true };
+    const columnKeys = ['time', 'ip', 'method', 'source', 'request', 'user_agent', 'status', 'state', 'reason', 'actions'];
+    const optionalColumnIndexes = { method: 2, source: 3, user_agent: 5, status: 6, state: 7, reason: 8, actions: 9 };
     let sourceFilters = loadArrayPreference('cob.requests.source', []);
     let methodFilters = loadArrayPreference('cob.requests.method', []);
     let userAgentFilters = loadArrayPreference('cob.requests.userAgent', []).filter(function(value) { return value !== 'all'; });
@@ -1489,11 +1550,12 @@ const queryLogHTML = `<!doctype html>
     let autoRefresh = loadBooleanPreference('cob.requests.autoRefresh', false);
     let panelOpen = loadBooleanPreference('cob.requests.panelOpen', false);
     let visibleColumns = loadColumnPreferences();
+    let currentSortField = loadStringPreference('cob.requests.sortField', 'time');
+    let currentSortDir = loadStringPreference('cob.requests.sortDirTabulator', 'desc');
+    let currentPageNumber = loadCurrentPage();
     let table = null;
     let liveSource = null;
     let tableStatusMessage = '';
-    let snapshotReloading = false;
-    let streamSyncPending = false;
 
     function loadBooleanPreference(key, fallback) {
       try {
@@ -1691,12 +1753,7 @@ const queryLogHTML = `<!doctype html>
       const visual = botVisual(bot);
       const statusClass = bot.verified ? 'verified' : 'hint';
       const title = (bot.name || 'Bot') + (bot.verified ? '' : ' (possible)');
-      return '<span class="bot-chip ' + escapeHtml(visual.className) + ' ' + statusClass + '" title="' + escapeHtml(title) + '">' + escapeHtml(visual.short) + '</span>';
-    }
-
-    function buildIPDetailsHref(ip) {
-      const current = window.location.pathname + window.location.search + window.location.hash;
-      return '/ips/' + encodeURIComponent(ip) + '?back=' + encodeURIComponent(current);
+      return '<span class="bot-chip ' + escapeHtml(visual.className) + ' ' + escapeHtml(statusClass) + '" title="' + escapeHtml(title) + '">' + escapeHtml(visual.short) + '</span>';
     }
 
     function actionIconSVG(kind) {
@@ -1709,10 +1766,10 @@ const queryLogHTML = `<!doctype html>
     function renderActions(item) {
       const actions = item.actions || {};
       if (actions.can_unblock) {
-        return '<button class="action-icon unblock" data-ip="' + escapeHtml(item.client_ip) + '" title="Unblock this IP" aria-label="Unblock this IP" onclick="sendAction(this.dataset.ip, \'unblock\', \'Reason for manual unblock\')">' + actionIconSVG('unblock') + '</button>';
+        return '<button type="button" class="action-icon unblock" data-action="unblock" data-ip="' + escapeHtml(item.client_ip) + '" data-prompt="Reason for manual unblock" title="Unblock this IP" aria-label="Unblock this IP">' + actionIconSVG('unblock') + '</button>';
       }
       if (actions.can_block) {
-        return '<button class="action-icon block" data-ip="' + escapeHtml(item.client_ip) + '" title="Block this IP" aria-label="Block this IP" onclick="sendAction(this.dataset.ip, \'block\', \'Reason for manual block\')">' + actionIconSVG('block') + '</button>';
+        return '<button type="button" class="action-icon block" data-action="block" data-ip="' + escapeHtml(item.client_ip) + '" data-prompt="Reason for manual block" title="Block this IP" aria-label="Block this IP">' + actionIconSVG('block') + '</button>';
       }
       return '<span class="muted">—</span>';
     }
@@ -1729,23 +1786,42 @@ const queryLogHTML = `<!doctype html>
     }
 
     function currentSort() {
-      if (!table) {
-        return {
-          field: loadStringPreference('cob.requests.sortField', 'time'),
-          dir: loadStringPreference('cob.requests.sortDirTabulator', 'desc'),
-        };
-      }
-      const sorters = table.getSorters();
-      if (Array.isArray(sorters) && sorters.length > 0) {
-        return {
-          field: String(sorters[0].field || 'time'),
-          dir: String(sorters[0].dir || 'desc'),
-        };
-      }
       return {
-        field: loadStringPreference('cob.requests.sortField', 'time'),
-        dir: loadStringPreference('cob.requests.sortDirTabulator', 'desc'),
+        field: currentSortField || 'time',
+        dir: currentSortDir === 'asc' ? 'asc' : 'desc',
       };
+    }
+
+    function loadCurrentPage() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const value = Number.parseInt(params.get('page') || '1', 10);
+        return Number.isFinite(value) && value > 0 ? value : 1;
+      } catch (error) {
+        return 1;
+      }
+    }
+
+    function currentRequestsURL() {
+      const url = new URL(window.location.href);
+      if (currentPageNumber > 1) {
+        url.searchParams.set('page', String(currentPageNumber));
+      } else {
+        url.searchParams.delete('page');
+      }
+      const query = url.searchParams.toString();
+      return url.pathname + (query ? '?' + query : '') + url.hash;
+    }
+
+    function syncLocationPage() {
+      try {
+        history.replaceState(null, '', currentRequestsURL());
+      } catch (error) {
+      }
+    }
+
+    function buildIPDetailsHref(ip) {
+      return '/ips/' + encodeURIComponent(ip) + '?back=' + encodeURIComponent(currentRequestsURL());
     }
 
     function syncColumnControls() {
@@ -1802,6 +1878,8 @@ const queryLogHTML = `<!doctype html>
       saveStringPreference('cob.requests.pageSizeTabulator', pageSize);
       saveBooleanPreference('cob.requests.autoRefresh', autoRefresh);
       saveBooleanPreference('cob.requests.panelOpen', panelOpen);
+      saveStringPreference('cob.requests.sortField', currentSort().field);
+      saveStringPreference('cob.requests.sortDirTabulator', currentSort().dir);
       saveColumnPreferences();
     }
 
@@ -1823,54 +1901,13 @@ const queryLogHTML = `<!doctype html>
       if (stateSummary) { parts.push(stateSummary); }
       const botSummary = formatSelectionSummary('bots', botFilters);
       if (botSummary) { parts.push(botSummary); }
-      const hidden = Object.keys(defaultVisibleColumns).filter(key => visibleColumns[key] === false);
+      const hidden = Object.keys(defaultVisibleColumns).filter(function(key) { return visibleColumns[key] === false; });
       if (hidden.length > 0) { parts.push('hidden=' + hidden.join(',')); }
       const sort = currentSort();
       if (sort.field) { parts.push('sort=' + sort.field + ' ' + sort.dir); }
       parts.push('page size=' + pageSize);
       if (autoRefresh) { parts.push('live updates'); }
       node.textContent = parts.length ? parts.join(' · ') : 'No active filters.';
-    }
-
-    function relayoutTable() {
-      if (!table) {
-        return;
-      }
-      window.requestAnimationFrame(function() {
-        const header = document.querySelector('#requests-table .tabulator-header .tabulator-headers');
-        if (header) {
-          header.style.width = '100%';
-          header.style.minWidth = '100%';
-        }
-        const body = document.querySelector('#requests-table .tabulator-tableholder .tabulator-table');
-        if (body) {
-          body.style.width = '100%';
-          body.style.minWidth = '100%';
-        }
-        table.redraw(true);
-      });
-    }
-
-    function applyColumnPreferences() {
-      if (!table) {
-        return;
-      }
-      for (const key of Object.keys(defaultVisibleColumns)) {
-        const column = table.getColumn(key);
-        if (!column) {
-          continue;
-        }
-        if (visibleColumns[key] === false) {
-          column.hide();
-        } else {
-          column.show();
-        }
-      }
-      relayoutTable();
-    }
-
-    function isColumnVisible(key) {
-      return visibleColumns[key] !== false;
     }
 
     function setTableStatus(message) {
@@ -1883,88 +1920,175 @@ const queryLogHTML = `<!doctype html>
       if (!node) {
         return;
       }
-      if (tableStatusMessage) {
-        node.textContent = tableStatusMessage;
+      node.textContent = tableStatusMessage || '';
+    }
+
+    function isColumnVisible(key) {
+      return visibleColumns[key] !== false;
+    }
+
+    function renderTimeCell(item) {
+      return '<span class="mono">' + escapeHtml(formatDate(item.occurred_at)) + '</span>';
+    }
+
+    function renderIPCell(item) {
+      const ip = item.client_ip || '—';
+      return '<div class="ip-cell">' + renderBotChip(item.bot) + '<a class="ip-link mono" href="#" data-ip="' + escapeHtml(ip) + '" title="' + escapeHtml(ip) + '">' + escapeHtml(ip) + '</a></div>';
+    }
+
+    function renderMethodCell(item) {
+      const value = String(item.method || 'OTHER').toUpperCase();
+      return '<span class="method-pill ' + escapeHtml(methodClass(value)) + '">' + escapeHtml(value) + '</span>';
+    }
+
+    function renderSourceCell(item) {
+      return '<span title="' + escapeHtml(item.source_name || '—') + '">' + escapeHtml(item.source_name || '—') + '</span>';
+    }
+
+    function renderRequestCell(item) {
+      const value = item.uri || '—';
+      return '<span class="request-text mono" title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</span>';
+    }
+
+    function renderUserAgentCell(item) {
+      const value = String(item.user_agent || '').trim() || '—';
+      return '<span class="ua-text" title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</span>';
+    }
+
+    function renderStatusCell(item) {
+      const value = Number(item.status || 0);
+      return '<span class="status-code ' + escapeHtml(statusCodeClass(value)) + '">' + escapeHtml(String(value || 0)) + '</span>';
+    }
+
+    function renderStateCell(item) {
+      const value = String(item.current_state || 'observed');
+      return '<span class="state-pill ' + escapeHtml(value) + '">' + escapeHtml(value) + '</span>';
+    }
+
+    function renderReasonCell(item) {
+      const value = item.decision_reason || '—';
+      return '<span class="reason-text" title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</span>';
+    }
+
+    function buildRowCells(item) {
+      const statusValue = Number(item.status || 0);
+      const methodValue = String(item.method || 'OTHER').toUpperCase();
+      const stateValue = String(item.current_state || 'observed');
+      const userAgentValue = String(item.user_agent || '').trim();
+      const reasonValue = String(item.decision_reason || '');
+      const occurredAt = String(item.occurred_at || '');
+      return [
+        { data: renderTimeCell(item), order: occurredAt, text: formatDate(item.occurred_at) },
+        { data: renderIPCell(item), order: String(item.client_ip || ''), text: String(item.client_ip || '') },
+        { data: renderMethodCell(item), order: methodValue, text: methodValue },
+        { data: renderSourceCell(item), order: String(item.source_name || ''), text: String(item.source_name || '') },
+        { data: renderRequestCell(item), order: String(item.uri || ''), text: String(item.uri || '') },
+        { data: renderUserAgentCell(item), order: userAgentValue, text: userAgentValue || '—' },
+        { data: renderStatusCell(item), order: statusValue, text: String(statusValue || 0) },
+        { data: renderStateCell(item), order: stateValue, text: stateValue },
+        { data: renderReasonCell(item), order: reasonValue, text: reasonValue || '—' },
+        { data: renderActions(item), order: 0, text: '' },
+      ];
+    }
+
+    function buildTableRows(items) {
+      return (Array.isArray(items) ? items : []).map(function(item) {
+        return {
+          attributes: { 'data-event-id': String(item.id || '') },
+          cells: buildRowCells(item),
+        };
+      });
+    }
+
+    function columnIndexForKey(key) {
+      return columnKeys.indexOf(key);
+    }
+
+    function columnSettings() {
+      const sort = currentSort();
+      const sortIndex = columnIndexForKey(sort.field);
+      function sortConfig(index) {
+        return sortIndex === index ? { sort: sort.dir } : {};
+      }
+      return [
+        { select: 0, type: 'html', headerClass: 'col-tight', cellClass: 'col-tight mono', ...sortConfig(0) },
+        { select: 1, type: 'html', headerClass: 'col-fluid', cellClass: 'col-fluid mono', ...sortConfig(1) },
+        { select: 2, type: 'html', hidden: !isColumnVisible('method'), headerClass: 'col-tight', cellClass: 'col-tight', ...sortConfig(2) },
+        { select: 3, type: 'html', hidden: !isColumnVisible('source'), headerClass: 'col-tight', cellClass: 'col-tight', ...sortConfig(3) },
+        { select: 4, type: 'html', headerClass: 'col-fluid', cellClass: 'col-fluid mono', ...sortConfig(4) },
+        { select: 5, type: 'html', hidden: !isColumnVisible('user_agent'), headerClass: 'col-fluid', cellClass: 'col-fluid', ...sortConfig(5) },
+        { select: 6, type: 'html', hidden: !isColumnVisible('status'), headerClass: 'col-tight col-center', cellClass: 'col-tight col-center', ...sortConfig(6) },
+        { select: 7, type: 'html', hidden: !isColumnVisible('state'), headerClass: 'col-tight', cellClass: 'col-tight', ...sortConfig(7) },
+        { select: 8, type: 'html', hidden: !isColumnVisible('reason'), headerClass: 'col-fluid', cellClass: 'col-fluid', ...sortConfig(8) },
+        { select: 9, type: 'html', hidden: !isColumnVisible('actions'), sortable: false, headerClass: 'col-actions', cellClass: 'col-actions' },
+      ];
+    }
+
+    function applyColumnPreferences() {
+      if (!table) {
         return;
       }
-      if (!autoRefresh) {
-        node.textContent = '';
-        return;
-      }
-      if (typeof EventSource === 'undefined') {
-        node.textContent = 'Live updates are not supported in this browser.';
-        return;
-      }
-      node.textContent = '';
-    }
-
-    function matchesStatusFilter(statusValue) {
-      if (statusFilters.length === 0) {
-        return true;
-      }
-      const status = Number(statusValue || 0);
-      if (!Number.isFinite(status) || status <= 0) {
-        return false;
-      }
-      return statusFilters.some(function(filter) {
-        if (/^[1-5]xx$/i.test(filter)) {
-          return Math.floor(status / 100) === Number(filter[0]);
-        }
-        return String(status) === String(filter);
-      });
-    }
-
-    function matchesMethodFilter(methodValue) {
-      if (methodFilters.length === 0) {
-        return true;
-      }
-      const normalized = String(methodValue || '').toUpperCase();
-      return methodFilters.some(function(filter) {
-        const candidate = String(filter || '').toUpperCase();
-        if (candidate === 'OTHER') {
-          return !['GET', 'POST', 'HEAD', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'].includes(normalized);
-        }
-        return candidate === normalized;
-      });
-    }
-
-    function matchesUserAgentFilter(userAgentValue) {
-      if (userAgentFilters.length === 0) {
-        return true;
-      }
-      const hasUserAgent = String(userAgentValue || '').trim() !== '';
-      return userAgentFilters.some(function(filter) {
-        switch (String(filter || '').toLowerCase()) {
-          case 'present':
-            return hasUserAgent;
-          case 'missing':
-            return !hasUserAgent;
-          default:
-            return true;
+      const toHide = [];
+      const toShow = [];
+      Object.entries(optionalColumnIndexes).forEach(function(entry) {
+        const key = entry[0];
+        const index = entry[1];
+        if (visibleColumns[key] === false) {
+          toHide.push(index);
+        } else {
+          toShow.push(index);
         }
       });
+      if (toShow.length > 0) {
+        table.columns.show(toShow);
+      }
+      if (toHide.length > 0) {
+        table.columns.hide(toHide);
+      }
     }
 
-    function matchesBotFilter(item) {
-      if (botFilters.length === 0) {
-        return true;
+    async function applySnapshot(payload, options) {
+      if (!table) {
+        return payload;
       }
-      const hasBot = Boolean(item && item.bot);
-      const isVerifiedBot = Boolean(item && item.bot && item.bot.verified);
-      return botFilters.some(function(filter) {
-        switch (filter) {
-          case 'known':
-            return isVerifiedBot;
-          case 'possible':
-            return hasBot && !isVerifiedBot;
-          case 'any':
-            return hasBot;
-          case 'non-bot':
-            return !hasBot;
-          default:
-            return true;
-        }
-      });
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      const resetPage = Boolean(options && options.resetPage);
+      if (resetPage) {
+        currentPageNumber = 1;
+      }
+      table.options.perPage = Math.max(1, Number(pageSize) || 25);
+      table.data.data = buildTableRows(items);
+      table.update(false);
+      if (!table.totalPages) {
+        currentPageNumber = 1;
+      } else if (currentPageNumber > table.totalPages) {
+        currentPageNumber = 1;
+        table.page(1);
+      } else if (table._currentPage !== currentPageNumber) {
+        table.page(currentPageNumber);
+      }
+      syncLocationPage();
+      setTableStatus('');
+      return payload;
+    }
+
+    function buildEventsURL(basePath, options) {
+      const query = new URLSearchParams();
+      query.set('hours', String(recentHours));
+      query.set('full', 'true');
+      sourceFilters.forEach(function(value) { query.append('source', value); });
+      methodFilters.forEach(function(value) { query.append('method', value); });
+      userAgentFilters.forEach(function(value) { query.append('user_agent', value); });
+      statusFilters.forEach(function(value) { query.append('status', value); });
+      stateFilters.forEach(function(value) { query.append('state', value); });
+      botFilters.forEach(function(value) { query.append('bot_filter', value); });
+      const sort = currentSort();
+      query.set('sort_by', sort.field || 'time');
+      query.set('sort_dir', sort.dir || 'desc');
+      if (options && options.once) {
+        query.set('once', 'true');
+      }
+      return basePath + '?' + query.toString();
     }
 
     function disconnectLiveStream() {
@@ -1974,159 +2098,53 @@ const queryLogHTML = `<!doctype html>
       }
     }
 
-    async function applySnapshot(payload) {
-      if (!table || !payload || typeof payload !== 'object') {
-        return;
-      }
-      snapshotReloading = true;
-      try {
-        const pageModule = table.modules && table.modules.page ? table.modules.page : null;
-        if (pageModule) {
-          pageModule.page = Number(payload.page || pageModule.page || 1);
-          pageModule.size = Number(payload.limit || pageModule.size || Number(pageSize) || 25);
-          pageModule.max = Math.max(Number(payload.last_page || 1), 1);
-          pageModule.remoteRowCountEstimate = Math.max(Number(payload.total_items || 0), 0);
-        }
-        await table.replaceData(Array.isArray(payload.items) ? payload.items : []);
-        if (pageModule) {
-          pageModule.trackChanges();
-        }
-        relayoutTable();
-      } finally {
-        snapshotReloading = false;
-      }
-    }
-
-    function buildEventsURL(url, params, options) {
-      const query = new URLSearchParams();
-      query.set('hours', String(recentHours));
-      query.set('page', String(params.page || 1));
-      query.set('limit', String(pageSize));
-      sourceFilters.forEach(function(value) { query.append('source', value); });
-      methodFilters.forEach(function(value) { query.append('method', value); });
-      userAgentFilters.forEach(function(value) { query.append('user_agent', value); });
-      statusFilters.forEach(function(value) { query.append('status', value); });
-      stateFilters.forEach(function(value) { query.append('state', value); });
-      botFilters.forEach(function(value) { query.append('bot_filter', value); });
-      const sorters = Array.isArray(params.sorters) ? params.sorters : [];
-      if (sorters.length > 0) {
-        query.set('sort_by', String(sorters[0].field || 'time'));
-        query.set('sort_dir', String(sorters[0].dir || 'desc'));
-      } else {
-        const sort = currentSort();
-        query.set('sort_by', sort.field || 'time');
-        query.set('sort_dir', sort.dir || 'desc');
-      }
-      if (options && options.once) {
-        query.set('once', 'true');
-      }
-      return url + '?' + query.toString();
-    }
-
-    function buildStreamURL(options) {
-      return buildEventsURL('/api/events/stream', { page: table ? Number(table.getPage() || 1) : 1 }, options || {});
-    }
-
     function restartLiveStream() {
       disconnectLiveStream();
-      renderTableStatus();
       if (!autoRefresh || typeof EventSource === 'undefined') {
         return;
       }
-      liveSource = new EventSource(buildStreamURL({ once: false }));
+      liveSource = new EventSource(buildEventsURL('/api/events/stream', { once: false }));
       liveSource.addEventListener('snapshot', function(message) {
         try {
-          applySnapshot(JSON.parse(message.data)).then(function() {
-            setTableStatus('');
-          }).catch(function(error) {
+          applySnapshot(JSON.parse(message.data), { resetPage: false }).catch(function(error) {
             setTableStatus(String(error || 'Unable to apply live snapshot.'));
           });
         } catch (error) {
           setTableStatus('Unable to decode live updates.');
         }
       });
-      liveSource.onopen = function() {
-        setTableStatus('');
-      };
       liveSource.onerror = function() {
-        renderTableStatus();
       };
     }
 
-    function requestSnapshotOnce() {
-      if (typeof EventSource === 'undefined') {
-        return Promise.reject(new Error('Live updates are not supported in this browser.'));
-      }
-      return new Promise(function(resolve, reject) {
-        const snapshotSource = new EventSource(buildStreamURL({ once: true }));
-        let settled = false;
-
-        function cleanup() {
-          snapshotSource.close();
-        }
-
-        snapshotSource.addEventListener('snapshot', function(message) {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          Promise.resolve()
-            .then(function() { return applySnapshot(JSON.parse(message.data)); })
-            .then(function() {
-              cleanup();
-              setTableStatus('');
-              resolve();
-            })
-            .catch(function(error) {
-              cleanup();
-              reject(error);
-            });
-        });
-
-        snapshotSource.onerror = function() {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          cleanup();
-          reject(new Error('Unable to load a fresh snapshot.'));
-        };
-      });
-    }
-
-    async function ajaxRequest(url, config, params) {
-      const response = await fetch(buildEventsURL(url, params, {}), {
+    async function loadSnapshotOnce(options) {
+      const response = await fetch(buildEventsURL('/api/events', { once: false }), {
         method: 'GET',
-        headers: { 'Accept': 'application/json' },
+        headers: {
+          Accept: 'application/json',
+        },
       });
-      const payload = await response.json().catch(() => ({}));
+      const payload = await response.json().catch(function() { return {}; });
       if (!response.ok) {
-        const message = payload.error || response.statusText || 'Request failed';
-        setTableStatus(message);
-        throw new Error(message);
+        throw new Error(payload.error || 'Unable to load requests.');
       }
-      setTableStatus('');
-      return payload;
+      return applySnapshot(payload, options || {});
     }
 
     function toggleAutoRefresh() {
       autoRefresh = document.getElementById('auto-refresh-toggle').checked;
       saveControls();
       updateControlsSummary();
-      setTableStatus('');
-      restartLiveStream();
+      if (autoRefresh) {
+        restartLiveStream();
+      } else {
+        disconnectLiveStream();
+      }
     }
 
     function refreshNow() {
-      if (!table) {
-        return;
-      }
       setTableStatus('');
-      if (autoRefresh) {
-        restartLiveStream();
-        return;
-      }
-      requestSnapshotOnce().catch(function(error) {
+      loadSnapshotOnce({ resetPage: false }).catch(function(error) {
         setTableStatus(String(error || 'Unable to load a fresh snapshot.'));
       });
     }
@@ -2138,14 +2156,18 @@ const queryLogHTML = `<!doctype html>
       readControls();
       saveControls();
       updateControlsSummary();
-      if (!table) {
-        return;
-      }
-      setTableStatus('');
-      streamSyncPending = true;
-      table.setPageSize(Number(pageSize));
       applyColumnPreferences();
-      table.setPage(1);
+      currentPageNumber = 1;
+      syncLocationPage();
+      disconnectLiveStream();
+      setTableStatus('');
+      loadSnapshotOnce({ resetPage: true }).then(function() {
+        if (autoRefresh) {
+          restartLiveStream();
+        }
+      }).catch(function(error) {
+        setTableStatus(String(error || 'Unable to apply the selected filters.'));
+      });
     }
 
     function applyColumnChanges() {
@@ -2165,20 +2187,21 @@ const queryLogHTML = `<!doctype html>
       pageSize = '25';
       autoRefresh = false;
       visibleColumns = { ...defaultVisibleColumns };
-      saveStringPreference('cob.requests.sortField', 'time');
-      saveStringPreference('cob.requests.sortDirTabulator', 'desc');
+      currentSortField = 'time';
+      currentSortDir = 'desc';
+      currentPageNumber = 1;
       saveControls();
       applyControls();
-      setTableStatus('');
-      if (!table) {
-        return;
+      syncLocationPage();
+      disconnectLiveStream();
+      if (table) {
+        table.options.perPage = 25;
+        table.columns.sort(columnIndexForKey('time'), 'desc');
+        applyColumnPreferences();
       }
-      streamSyncPending = true;
-      table.clearSort();
-      table.setSort([{ column: 'time', dir: 'desc' }]);
-      table.setPageSize(25);
-      applyColumnPreferences();
-      table.setPage(1);
+      loadSnapshotOnce({ resetPage: true }).catch(function(error) {
+        setTableStatus(String(error || 'Unable to reset the requests log.'));
+      });
     }
 
     async function sendAction(ip, action, promptLabel) {
@@ -2188,188 +2211,82 @@ const queryLogHTML = `<!doctype html>
       }
       const response = await fetch('/api/ips/' + encodeURIComponent(ip) + '/' + action, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason, actor: 'web-ui' }),
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ actor: 'web-ui', reason }),
       });
-      const payload = await response.json().catch(() => ({}));
+      const payload = await response.json().catch(function() { return {}; });
       if (!response.ok) {
-        window.alert(payload.error || response.statusText || 'Request failed');
+        window.alert(payload.error || ('Unable to ' + action + ' ' + ip));
         return;
       }
       setTableStatus('');
-      if (autoRefresh) {
-        restartLiveStream();
+      await loadSnapshotOnce({ resetPage: false });
+    }
+
+    function handleTableClick(event) {
+      const ipLink = event.target.closest('a.ip-link');
+      if (ipLink && ipLink.dataset.ip) {
+        event.preventDefault();
+        window.location.href = buildIPDetailsHref(ipLink.dataset.ip);
         return;
       }
-      requestSnapshotOnce().catch(function(error) {
-        setTableStatus(String(error || 'Unable to load a fresh snapshot.'));
-      });
-    }
-
-    function timeFormatter(cell) {
-      return '<span class="mono">' + escapeHtml(formatDate(cell.getRow().getData().occurred_at)) + '</span>';
-    }
-
-    function ipFormatter(cell) {
-      const data = cell.getRow().getData();
-      const ip = data.client_ip || '—';
-      return '<div class="ip-cell">' + renderBotChip(data.bot) + '<a class="ip-link mono" href="' + buildIPDetailsHref(ip) + '" title="' + escapeHtml(ip) + '">' + escapeHtml(ip) + '</a></div>';
-    }
-
-    function methodFormatter(cell) {
-      const value = cell.getRow().getData().method || 'OTHER';
-      return '<span class="method-pill ' + escapeHtml(methodClass(value)) + '">' + escapeHtml(value) + '</span>';
-    }
-
-    function requestFormatter(cell) {
-      const value = cell.getRow().getData().uri || '—';
-      return '<span class="request-text mono" title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</span>';
-    }
-
-    function userAgentFormatter(cell) {
-      const value = String(cell.getRow().getData().user_agent || '').trim() || '—';
-      return '<span class="ua-text" title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</span>';
-    }
-
-    function statusFormatter(cell) {
-      const value = Number(cell.getRow().getData().status || 0);
-      return '<span class="status-code ' + escapeHtml(statusCodeClass(value)) + '">' + escapeHtml(String(value || 0)) + '</span>';
-    }
-
-    function stateFormatter(cell) {
-      const value = String(cell.getRow().getData().current_state || 'observed');
-      return '<span class="state-pill ' + escapeHtml(value) + '">' + escapeHtml(value) + '</span>';
-    }
-
-    function reasonFormatter(cell) {
-      const value = cell.getRow().getData().decision_reason || '—';
-      return '<span class="reason-text" title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</span>';
-    }
-
-    function actionFormatter(cell) {
-      return renderActions(cell.getRow().getData());
-    }
-
-    function patchRemoteReloadBehavior() {
-      if (!table || !table.modules) {
-        return;
-      }
-
-      const pageModule = table.modules.page;
-      if (pageModule && pageModule.mode === 'remote' && !pageModule.__cobOriginalTrigger) {
-        pageModule.__cobOriginalTrigger = pageModule.trigger.bind(pageModule);
-        pageModule.trigger = function() {
-          this.dataChanging = true;
-          return this.table.replaceData()
-            .finally(() => {
-              this.dataChanging = false;
-            });
-        };
-      }
-
-      const sortModule = table.modules.sort;
-      if (sortModule && !sortModule.__cobOriginalRefreshSort) {
-        sortModule.__cobOriginalRefreshSort = sortModule.refreshSort.bind(sortModule);
-        sortModule.refreshSort = function() {
-          if (this.table.options.sortMode === 'remote') {
-            return this.table.replaceData();
-          }
-          return this.__cobOriginalRefreshSort();
-        };
+      const actionButton = event.target.closest('button.action-icon');
+      if (actionButton && actionButton.dataset.ip && actionButton.dataset.action) {
+        event.preventDefault();
+        sendAction(actionButton.dataset.ip, actionButton.dataset.action, actionButton.dataset.prompt || 'Reason').catch(function(error) {
+          setTableStatus(String(error || 'Unable to update the selected IP.'));
+        });
       }
     }
 
     function createTable() {
-      table = new Tabulator('#requests-table', {
-        ajaxURL: '/api/events',
-        ajaxRequestFunc: ajaxRequest,
-        dataReceiveParams: {
-          data: 'items',
-          last_page: 'last_page',
+      if (typeof simpleDatatables === 'undefined' || !simpleDatatables.DataTable) {
+        setTableStatus('simple-datatables failed to load.');
+        return;
+      }
+      table = new simpleDatatables.DataTable('#requests-table', {
+        searchable: false,
+        paging: true,
+        perPage: Math.max(1, Number(pageSize) || 25),
+        perPageSelect: false,
+        fixedColumns: true,
+        columns: columnSettings(),
+        labels: {
+          placeholder: '',
+          searchTitle: 'Search within table',
+          pageTitle: 'Page {page}',
+          perPage: 'rows per page',
+          noRows: 'No requests match the current filters in the last 24 hours.',
+          noResults: 'No requests match the current filters in the last 24 hours.',
+          info: 'Showing {start} to {end} of {rows} requests',
         },
-        index: 'id',
-        layout: 'fitColumns',
-        responsiveLayout: 'hide',
-        responsiveLayoutCollapseUseFormatters: false,
-        renderVertical: 'virtual',
-        placeholder: 'No requests match the current filters in the last 24 hours.',
-        pagination: true,
-        paginationMode: 'remote',
-        paginationInitialPage: 1,
-        paginationSize: Number(pageSize),
-        paginationSizeSelector: false,
-        paginationCounter: 'rows',
-        sortMode: 'remote',
-        headerSortTristate: false,
-        initialSort: [{
-          column: loadStringPreference('cob.requests.sortField', 'time'),
-          dir: loadStringPreference('cob.requests.sortDirTabulator', 'desc'),
-        }],
-        columns: [
-          { title: 'Time', field: 'time', headerSort: true, formatter: timeFormatter, width: 196, minWidth: 196, responsive: 0 },
-          { title: 'IP', field: 'ip', headerSort: true, formatter: ipFormatter, minWidth: 220, widthGrow: 2, responsive: 0 },
-          { title: 'Method', field: 'method', visible: isColumnVisible('method'), headerSort: true, formatter: methodFormatter, width: 96, minWidth: 88, responsive: 4 },
-          { title: 'Source', field: 'source', visible: isColumnVisible('source'), headerSort: true, formatter: function(cell) { return escapeHtml(cell.getRow().getData().source_name || '—'); }, width: 132, minWidth: 120, responsive: 5 },
-          { title: 'Request', field: 'request', headerSort: true, formatter: requestFormatter, minWidth: 220, widthGrow: 4, responsive: 0 },
-          { title: 'User-Agent', field: 'user_agent', visible: isColumnVisible('user_agent'), headerSort: true, formatter: userAgentFormatter, minWidth: 220, widthGrow: 2, responsive: 7 },
-          { title: 'Status', field: 'status', visible: isColumnVisible('status'), headerSort: true, formatter: statusFormatter, hozAlign: 'center', width: 90, minWidth: 90, responsive: 2 },
-          { title: 'State', field: 'state', visible: isColumnVisible('state'), headerSort: true, formatter: stateFormatter, width: 112, minWidth: 104, responsive: 6 },
-          { title: 'Reason', field: 'reason', visible: isColumnVisible('reason'), headerSort: true, formatter: reasonFormatter, minWidth: 180, widthGrow: 2, responsive: 7 },
-          { title: '', field: 'actions', visible: isColumnVisible('actions'), headerSort: false, formatter: actionFormatter, hozAlign: 'center', width: 62, minWidth: 58, responsive: 1 },
-        ],
       });
 
-      patchRemoteReloadBehavior();
-
-      table.on('tableBuilt', function() {
-        applyColumnPreferences();
-        updateControlsSummary();
-        streamSyncPending = true;
-      });
-
-      table.on('sortChanged', function(sorters) {
-        if (Array.isArray(sorters) && sorters.length > 0) {
-          saveStringPreference('cob.requests.sortField', String(sorters[0].field || 'time'));
-          saveStringPreference('cob.requests.sortDirTabulator', String(sorters[0].dir || 'desc'));
-        } else {
-          saveStringPreference('cob.requests.sortField', 'time');
-          saveStringPreference('cob.requests.sortDirTabulator', 'desc');
-        }
-        streamSyncPending = true;
-        setTableStatus('');
-        updateControlsSummary();
-      });
-
-      table.on('pageLoaded', function() {
-        if (snapshotReloading) {
+      table.on('datatable.sort', function(column, direction) {
+        const key = columnKeys[Number(column)] || 'time';
+        if (key === 'actions') {
           return;
         }
-        setTableStatus('');
-      });
-
-      table.on('dataLoaded', function() {
-        if (snapshotReloading) {
-          return;
-        }
-        if (streamSyncPending || autoRefresh) {
-          streamSyncPending = false;
+        currentSortField = key;
+        currentSortDir = direction === 'asc' ? 'asc' : 'desc';
+        currentPageNumber = 1;
+        saveStringPreference('cob.requests.sortField', currentSortField);
+        saveStringPreference('cob.requests.sortDirTabulator', currentSortDir);
+        syncLocationPage();
+        updateControlsSummary();
+        if (autoRefresh) {
           restartLiveStream();
         }
       });
 
-      table.on('dataProcessed', function() {
-        if (snapshotReloading) {
-          return;
-        }
-        relayoutTable();
-      });
-
-      table.on('columnVisibilityChanged', function() {
-        relayoutTable();
-      });
-
-      table.on('dataLoadError', function(error) {
-        setTableStatus(String(error || 'Unable to load requests.'));
+      table.on('datatable.page', function(page) {
+        const nextPage = Number(page || 1);
+        currentPageNumber = Number.isFinite(nextPage) && nextPage > 0 ? nextPage : 1;
+        syncLocationPage();
+        setTableStatus('');
       });
     }
 
@@ -2378,8 +2295,17 @@ const queryLogHTML = `<!doctype html>
       saveBooleanPreference('cob.requests.panelOpen', panelOpen);
     });
 
+    document.getElementById('requests-table').addEventListener('click', handleTableClick);
     applyControls();
     createTable();
+    setTableStatus('Loading requests…');
+    loadSnapshotOnce({ resetPage: false }).then(function() {
+      if (autoRefresh) {
+        restartLiveStream();
+      }
+    }).catch(function(error) {
+      setTableStatus(String(error || 'Unable to load requests.'));
+    });
     window.addEventListener('beforeunload', function() {
       disconnectLiveStream();
     });
