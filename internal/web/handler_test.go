@@ -214,6 +214,9 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(queryLogBody, `new EventSource('/api/events/stream')`) || !strings.Contains(queryLogBody, `function handleLiveMessage(payload)`) {
 		t.Fatalf("requests log page should use SSE live updates")
 	}
+	if !strings.Contains(queryLogBody, `function patchRemoteReloadBehavior()`) || !strings.Contains(queryLogBody, `return this.table.replaceData();`) {
+		t.Fatalf("requests log page should patch remote tabulator reloads to preserve position")
+	}
 	if !strings.Contains(queryLogBody, "Live updates") {
 		t.Fatalf("requests log page should expose the live updates toggle")
 	}

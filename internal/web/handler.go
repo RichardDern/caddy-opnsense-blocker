@@ -2181,6 +2181,35 @@ const queryLogHTML = `<!doctype html>
       return renderActions(cell.getRow().getData());
     }
 
+    function patchRemoteReloadBehavior() {
+      if (!table || !table.modules) {
+        return;
+      }
+
+      const pageModule = table.modules.page;
+      if (pageModule && pageModule.mode === 'remote' && !pageModule.__cobOriginalTrigger) {
+        pageModule.__cobOriginalTrigger = pageModule.trigger.bind(pageModule);
+        pageModule.trigger = function() {
+          this.dataChanging = true;
+          return this.table.replaceData()
+            .finally(() => {
+              this.dataChanging = false;
+            });
+        };
+      }
+
+      const sortModule = table.modules.sort;
+      if (sortModule && !sortModule.__cobOriginalRefreshSort) {
+        sortModule.__cobOriginalRefreshSort = sortModule.refreshSort.bind(sortModule);
+        sortModule.refreshSort = function() {
+          if (this.table.options.sortMode === 'remote') {
+            return this.table.replaceData();
+          }
+          return this.__cobOriginalRefreshSort();
+        };
+      }
+    }
+
     function createTable() {
       table = new Tabulator('#requests-table', {
         ajaxURL: '/api/events',
@@ -2220,6 +2249,8 @@ const queryLogHTML = `<!doctype html>
           { title: '', field: 'actions', headerSort: false, formatter: actionFormatter, hozAlign: 'center', width: 62, minWidth: 58, responsive: 1 },
         ],
       });
+
+      patchRemoteReloadBehavior();
 
       table.on('tableBuilt', function() {
         applyColumnPreferences();
