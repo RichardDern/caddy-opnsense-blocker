@@ -34,6 +34,10 @@ type Service struct {
 	investigationQueueMu sync.Mutex
 	investigationQueued  map[string]struct{}
 	investigationQueue   chan string
+
+	subscribersMu    sync.Mutex
+	subscribers      map[uint64]chan model.Event
+	nextSubscriberID uint64
 }
 
 type Investigator interface {
@@ -51,6 +55,7 @@ func New(cfg *config.Config, db *store.Store, blocker opnsense.AliasClient, inve
 		blocker:      blocker,
 		investigator: investigator,
 		logger:       logger,
+		subscribers:  make(map[uint64]chan model.Event),
 	}
 	if investigator != nil && cfg.Investigation.BackgroundWorkers > 0 {
 		queueSize := cfg.Investigation.BackgroundBatchSize
@@ -61,6 +66,28 @@ func New(cfg *config.Config, db *store.Store, blocker opnsense.AliasClient, inve
 		service.investigationQueued = make(map[string]struct{}, queueSize)
 	}
 	return service
+}
+
+func (s *Service) SubscribeEvents(ctx context.Context) <-chan model.Event {
+	updates := make(chan model.Event, 64)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	s.subscribersMu.Lock()
+	subscriberID := s.nextSubscriberID
+	s.nextSubscriberID++
+	s.subscribers[subscriberID] = updates
+	s.subscribersMu.Unlock()
+
+	go func() {
+		<-ctx.Done()
+		s.subscribersMu.Lock()
+		delete(s.subscribers, subscriberID)
+		s.subscribersMu.Unlock()
+	}()
+
+	return updates
 }
 
 func (s *Service) Run(ctx context.Context) error {
@@ -347,6 +374,11 @@ func (s *Service) processRecord(ctx context.Context, source config.SourceConfig,
 			return err
 		}
 	}
+	liveItems := []model.Event{event}
+	if err := s.decorateEvents(ctx, liveItems); err != nil {
+		s.logger.Printf("decorate live event %d: %v", event.ID, err)
+	}
+	s.publishEvent(liveItems[0])
 	s.enqueueInvestigation(record.ClientIP)
 	return nil
 }
@@ -361,6 +393,22 @@ func (s *Service) runInvestigationScheduler(ctx context.Context) {
 			return
 		case <-ticker.C:
 			s.enqueueMissingInvestigations(ctx)
+		}
+	}
+}
+
+func (s *Service) publishEvent(event model.Event) {
+	s.subscribersMu.Lock()
+	channels := make([]chan model.Event, 0, len(s.subscribers))
+	for _, updates := range s.subscribers {
+		channels = append(channels, updates)
+	}
+	s.subscribersMu.Unlock()
+
+	for _, updates := range channels {
+		select {
+		case updates <- event:
+		default:
 		}
 	}
 }

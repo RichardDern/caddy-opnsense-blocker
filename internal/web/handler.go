@@ -20,6 +20,7 @@ type App interface {
 	GetOverview(ctx context.Context, since time.Time, limit int, options model.OverviewOptions) (model.Overview, error)
 	ListEvents(ctx context.Context, since time.Time, limit int, options model.EventListOptions) ([]model.Event, error)
 	CountEvents(ctx context.Context, since time.Time, options model.EventListOptions) (int64, error)
+	SubscribeEvents(ctx context.Context) <-chan model.Event
 	ListSourceNames() []string
 	ListIPs(ctx context.Context, limit int, state string) ([]model.IPState, error)
 	ListRecentIPs(ctx context.Context, since time.Time, limit int) ([]model.RecentIPRow, error)
@@ -64,6 +65,7 @@ func NewHandler(app App) http.Handler {
 	mux.HandleFunc("/ips/", h.handleIPPage)
 	mux.HandleFunc("/api/overview", h.handleAPIOverview)
 	mux.HandleFunc("/api/events", h.handleAPIEvents)
+	mux.HandleFunc("/api/events/stream", h.handleAPIEventStream)
 	mux.HandleFunc("/api/ips", h.handleAPIIPs)
 	mux.HandleFunc("/api/recent-ips", h.handleAPIRecentIPs)
 	mux.HandleFunc("/api/ips/", h.handleAPIIP)
@@ -200,6 +202,52 @@ func (h *handler) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 		LastPage:   lastPage,
 		TotalItems: totalItems,
 	})
+}
+
+func (h *handler) handleAPIEventStream(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, errors.New("streaming not supported"))
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	updates := h.app.SubscribeEvents(r.Context())
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
+
+	if _, err := io.WriteString(w, ": connected\n\n"); err != nil {
+		return
+	}
+	flusher.Flush()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case event, ok := <-updates:
+			if !ok {
+				return
+			}
+			if err := writeSSEJSON(w, "request", strconv.FormatInt(event.ID, 10), event); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-heartbeat.C:
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
 }
 
 func (h *handler) handleAPIIPs(w http.ResponseWriter, r *http.Request) {
@@ -373,6 +421,27 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 
 func writeError(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]any{"error": err.Error()})
+}
+
+func writeSSEJSON(w io.Writer, eventName string, eventID string, payload any) error {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	if eventName != "" {
+		if _, err := fmt.Fprintf(w, "event: %s\n", eventName); err != nil {
+			return err
+		}
+	}
+	if eventID != "" {
+		if _, err := fmt.Fprintf(w, "id: %s\n", eventID); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprintf(w, "data: %s\n\n", encoded); err != nil {
+		return err
+	}
+	return nil
 }
 
 func extractPathValue(path string, prefix string) (string, bool) {
@@ -1235,7 +1304,7 @@ const queryLogHTML = `<!doctype html>
           </div>
           <div class="field inline-toggle">
             <input id="auto-refresh-toggle" type="checkbox" onchange="toggleAutoRefresh()">
-            <label for="auto-refresh-toggle">Auto refresh</label>
+            <label for="auto-refresh-toggle">Live updates</label>
           </div>
           <div class="field columns-field">
             <label>Columns</label>
@@ -1287,8 +1356,9 @@ const queryLogHTML = `<!doctype html>
     let panelOpen = loadBooleanPreference('cob.requests.panelOpen', false);
     let visibleColumns = loadColumnPreferences();
     let table = null;
-    let refreshTimer = null;
-    let suppressLoaderForNextDataLoad = false;
+    let liveSource = null;
+    let livePendingCount = 0;
+    let tableStatusMessage = '';
 
     function loadBooleanPreference(key, fallback) {
       try {
@@ -1526,7 +1596,7 @@ const queryLogHTML = `<!doctype html>
       const sort = currentSort();
       if (sort.field) { parts.push('sort=' + sort.field + ' ' + sort.dir); }
       parts.push('page size=' + pageSize);
-      if (autoRefresh) { parts.push('auto refresh'); }
+      if (autoRefresh) { parts.push('live updates'); }
       document.getElementById('controls-summary').textContent = parts.length ? parts.join(' · ') : 'No active filters.';
     }
 
@@ -1567,6 +1637,181 @@ const queryLogHTML = `<!doctype html>
       relayoutTable();
     }
 
+    function setTableStatus(message) {
+      tableStatusMessage = String(message || '');
+      renderTableStatus();
+    }
+
+    function renderTableStatus() {
+      const node = document.getElementById('table-status');
+      if (!node) {
+        return;
+      }
+      if (tableStatusMessage) {
+        node.textContent = tableStatusMessage;
+        return;
+      }
+      if (!autoRefresh) {
+        node.textContent = '';
+        return;
+      }
+      if (typeof EventSource === 'undefined') {
+        node.textContent = 'Live updates are not supported in this browser.';
+        return;
+      }
+      if (livePendingCount > 0) {
+        node.textContent = livePendingCount === 1
+          ? '1 new matching request is waiting. Press Refresh now to load it.'
+          : String(livePendingCount) + ' new matching requests are waiting. Press Refresh now to load them.';
+        return;
+      }
+      if (!canStreamLiveRows()) {
+        node.textContent = 'Live updates stay smooth on page 1 sorted by Time ↓.';
+        return;
+      }
+      node.textContent = '';
+    }
+
+    function matchesStatusFilter(statusValue) {
+      if (!statusFilter) {
+        return true;
+      }
+      const status = Number(statusValue || 0);
+      if (!Number.isFinite(status) || status <= 0) {
+        return false;
+      }
+      if (/^[1-5]xx$/i.test(statusFilter)) {
+        return Math.floor(status / 100) === Number(statusFilter[0]);
+      }
+      return String(status) === statusFilter;
+    }
+
+    function matchesBotFilter(item) {
+      const hasBot = Boolean(item && item.bot);
+      const isVerifiedBot = Boolean(item && item.bot && item.bot.verified);
+      switch (botFilter) {
+        case 'known':
+          return isVerifiedBot;
+        case 'possible':
+          return hasBot && !isVerifiedBot;
+        case 'any':
+          return hasBot;
+        case 'non-bot':
+          return !hasBot;
+        default:
+          return true;
+      }
+    }
+
+    function matchesLiveEvent(item) {
+      if (!item || typeof item !== 'object') {
+        return false;
+      }
+      if (sourceFilter && String(item.source_name || '') !== sourceFilter) {
+        return false;
+      }
+      if (methodFilter && String(item.method || '').toUpperCase() !== methodFilter.toUpperCase()) {
+        return false;
+      }
+      if (!matchesStatusFilter(item.status)) {
+        return false;
+      }
+      if (stateFilter && String(item.current_state || '') !== stateFilter) {
+        return false;
+      }
+      if (!matchesBotFilter(item)) {
+        return false;
+      }
+      if (item.occurred_at) {
+        const occurredAt = new Date(item.occurred_at);
+        if (!Number.isNaN(occurredAt.getTime())) {
+          const lowerBound = Date.now() - (recentHours * 60 * 60 * 1000);
+          if (occurredAt.getTime() < lowerBound) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    function canStreamLiveRows() {
+      if (!table) {
+        return false;
+      }
+      const sort = currentSort();
+      return Number(table.getPage() || 1) === 1 && String(sort.field || 'time') === 'time' && String(sort.dir || 'desc') === 'desc';
+    }
+
+    async function mergeLiveEvent(item) {
+      if (!table) {
+        return;
+      }
+      const currentItems = Array.isArray(table.getData()) ? table.getData() : [];
+      const maxItems = Math.max(Number(pageSize) || 25, 1);
+      const merged = [item];
+      for (const currentItem of currentItems) {
+        if (Number(currentItem.id) === Number(item.id)) {
+          continue;
+        }
+        if (String(currentItem.client_ip || '') === String(item.client_ip || '')) {
+          merged.push({
+            ...currentItem,
+            current_state: item.current_state,
+            manual_override: item.manual_override,
+            actions: item.actions || currentItem.actions,
+          });
+          continue;
+        }
+        merged.push(currentItem);
+      }
+      await table.replaceData(merged.slice(0, maxItems));
+      relayoutTable();
+    }
+
+    function disconnectLiveStream() {
+      if (liveSource) {
+        liveSource.close();
+        liveSource = null;
+      }
+    }
+
+    function handleLiveMessage(payload) {
+      if (!matchesLiveEvent(payload)) {
+        return;
+      }
+      if (!canStreamLiveRows()) {
+        livePendingCount += 1;
+        renderTableStatus();
+        return;
+      }
+      livePendingCount = 0;
+      mergeLiveEvent(payload).catch(function(error) {
+        setTableStatus(String(error || 'Unable to update requests.'));
+      });
+    }
+
+    function restartLiveStream() {
+      disconnectLiveStream();
+      renderTableStatus();
+      if (!autoRefresh || typeof EventSource === 'undefined') {
+        return;
+      }
+      liveSource = new EventSource('/api/events/stream');
+      liveSource.addEventListener('request', function(message) {
+        try {
+          handleLiveMessage(JSON.parse(message.data));
+        } catch (error) {
+          setTableStatus('Unable to decode live updates.');
+        }
+      });
+      liveSource.onopen = function() {
+        setTableStatus('');
+      };
+      liveSource.onerror = function() {
+        renderTableStatus();
+      };
+    }
+
     function buildAjaxURL(url, config, params) {
       const query = new URLSearchParams();
       query.set('hours', String(recentHours));
@@ -1597,35 +1842,28 @@ const queryLogHTML = `<!doctype html>
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         const message = payload.error || response.statusText || 'Request failed';
-        document.getElementById('table-status').textContent = message;
+        setTableStatus(message);
         throw new Error(message);
       }
-      document.getElementById('table-status').textContent = '';
+      setTableStatus('');
       return payload;
-    }
-
-    function scheduleRefresh() {
-      if (refreshTimer) {
-        window.clearTimeout(refreshTimer);
-        refreshTimer = null;
-      }
-      if (autoRefresh) {
-        refreshTimer = window.setTimeout(function() { refreshNow(true); }, 5000);
-      }
     }
 
     function toggleAutoRefresh() {
       autoRefresh = document.getElementById('auto-refresh-toggle').checked;
       saveControls();
       updateControlsSummary();
-      scheduleRefresh();
+      livePendingCount = 0;
+      setTableStatus('');
+      restartLiveStream();
     }
 
-    function refreshNow(silentLoading) {
+    function refreshNow() {
       if (!table) {
         return;
       }
-      suppressLoaderForNextDataLoad = Boolean(silentLoading);
+      livePendingCount = 0;
+      setTableStatus('');
       const currentPage = Number(table.getPage() || 1);
       table.setPage(currentPage);
     }
@@ -1640,6 +1878,8 @@ const queryLogHTML = `<!doctype html>
       if (!table) {
         return;
       }
+      livePendingCount = 0;
+      setTableStatus('');
       table.setPageSize(Number(pageSize));
       applyColumnPreferences();
       table.setPage(1);
@@ -1665,6 +1905,8 @@ const queryLogHTML = `<!doctype html>
       saveStringPreference('cob.requests.sortDirTabulator', 'desc');
       saveControls();
       applyControls();
+      livePendingCount = 0;
+      setTableStatus('');
       if (!table) {
         return;
       }
@@ -1673,7 +1915,6 @@ const queryLogHTML = `<!doctype html>
       table.setPageSize(25);
       applyColumnPreferences();
       table.setPage(1);
-      scheduleRefresh();
     }
 
     async function sendAction(ip, action, promptLabel) {
@@ -1690,6 +1931,27 @@ const queryLogHTML = `<!doctype html>
       if (!response.ok) {
         window.alert(payload.error || response.statusText || 'Request failed');
         return;
+      }
+      if (table && payload && payload.state && payload.actions) {
+        const state = String(payload.state.state || 'observed');
+        const manualOverride = String(payload.state.manual_override || 'none');
+        const stateReason = String(payload.state.state_reason || '');
+        const updates = (Array.isArray(table.getData()) ? table.getData() : [])
+          .filter(function(item) { return String(item.client_ip || '') === String(ip); })
+          .map(function(item) {
+            return {
+              ...item,
+              current_state: state,
+              manual_override: manualOverride,
+              decision_reason: stateReason || item.decision_reason,
+              actions: payload.actions,
+            };
+          });
+        if (updates.length > 0) {
+          await table.updateData(updates);
+          relayoutTable();
+          return;
+        }
       }
       refreshNow();
     }
@@ -1737,11 +1999,11 @@ const queryLogHTML = `<!doctype html>
       table = new Tabulator('#requests-table', {
         ajaxURL: '/api/events',
         ajaxRequestFunc: ajaxRequest,
-        dataLoader: function() { return !suppressLoaderForNextDataLoad; },
         dataReceiveParams: {
           data: 'items',
           last_page: 'last_page',
         },
+        index: 'id',
         layout: 'fitColumns',
         responsiveLayout: 'hide',
         responsiveLayoutCollapseUseFormatters: false,
@@ -1775,7 +2037,7 @@ const queryLogHTML = `<!doctype html>
       table.on('tableBuilt', function() {
         applyColumnPreferences();
         updateControlsSummary();
-        scheduleRefresh();
+        restartLiveStream();
       });
 
       table.on('sortChanged', function(sorters) {
@@ -1787,12 +2049,12 @@ const queryLogHTML = `<!doctype html>
           saveStringPreference('cob.requests.sortDirTabulator', 'desc');
         }
         updateControlsSummary();
-        scheduleRefresh();
+        renderTableStatus();
       });
 
       table.on('pageLoaded', function() {
-        suppressLoaderForNextDataLoad = false;
-        scheduleRefresh();
+        livePendingCount = 0;
+        setTableStatus('');
       });
 
       table.on('columnVisibilityChanged', function() {
@@ -1800,9 +2062,7 @@ const queryLogHTML = `<!doctype html>
       });
 
       table.on('dataLoadError', function(error) {
-        suppressLoaderForNextDataLoad = false;
-        document.getElementById('table-status').textContent = String(error || 'Unable to load requests.');
-        scheduleRefresh();
+        setTableStatus(String(error || 'Unable to load requests.'));
       });
     }
 
@@ -1813,6 +2073,9 @@ const queryLogHTML = `<!doctype html>
 
     applyControls();
     createTable();
+    window.addEventListener('beforeunload', function() {
+      disconnectLiveStream();
+    });
   </script>
 </body>
 </html>`

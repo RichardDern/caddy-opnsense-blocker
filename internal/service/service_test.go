@@ -97,10 +97,10 @@ sources:
 	appendLine(t, giteaLogPath, caddyJSONLine("203.0.113.11", "198.51.100.11", "git.example.test", "POST", "/user/login", 401, "curl/8.0", time.Now().UTC()))
 	appendLine(t, giteaLogPath, caddyJSONLine("203.0.113.12", "198.51.100.12", "git.example.test", "GET", "/install.php", 404, "curl/8.0", time.Now().UTC()))
 
-		waitFor(t, 3*time.Second, func() bool {
-			overview, err := database.GetOverview(context.Background(), time.Now().UTC().Add(-time.Hour), 10, model.OverviewOptions{ShowKnownBots: true, ShowAllowed: true})
-			return err == nil && overview.TotalEvents == 3
-		})
+	waitFor(t, 3*time.Second, func() bool {
+		overview, err := database.GetOverview(context.Background(), time.Now().UTC().Add(-time.Hour), 10, model.OverviewOptions{ShowKnownBots: true, ShowAllowed: true})
+		return err == nil && overview.TotalEvents == 3
+	})
 
 	blockedState, found, err := database.GetIPState(context.Background(), "203.0.113.10")
 	if err != nil || !found {
@@ -156,6 +156,82 @@ sources:
 	defer backend.mu.Unlock()
 	if _, ok := backend.ips["203.0.113.10"]; ok {
 		t.Fatalf("expected IP to be removed from backend alias after manual unblock")
+	}
+}
+
+func TestServiceSubscribeEventsPublishesProcessedRecords(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	logPath := filepath.Join(tempDir, "access.log")
+	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+		t.Fatalf("create log: %v", err)
+	}
+
+	configPath := filepath.Join(tempDir, "config.yaml")
+	payload := fmt.Sprintf(`storage:
+  path: %s/blocker.db
+investigation:
+  enabled: false
+profiles:
+  main:
+    auto_block: true
+    suspicious_path_prefixes:
+      - /wp-login.php
+sources:
+  - name: main
+    path: %s
+    profile: main
+    initial_position: beginning
+`, tempDir, logPath)
+	if err := os.WriteFile(configPath, []byte(payload), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	database, err := store.Open(cfg.Storage.Path)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer database.Close()
+
+	svc := New(cfg, database, nil, nil, log.New(os.Stderr, "", 0))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	updates := svc.SubscribeEvents(ctx)
+
+	record := model.AccessLogRecord{
+		OccurredAt: time.Now().UTC(),
+		RemoteIP:   "203.0.113.10",
+		ClientIP:   "203.0.113.10",
+		Host:       "example.test",
+		Method:     http.MethodGet,
+		URI:        "/wp-login.php",
+		Path:       "/wp-login.php",
+		Status:     http.StatusNotFound,
+		UserAgent:  "curl/8.0",
+		RawJSON:    `{"status":404}`,
+	}
+	if err := svc.processRecord(ctx, cfg.Sources[0], cfg.Profiles["main"], record); err != nil {
+		t.Fatalf("process record: %v", err)
+	}
+
+	select {
+	case event := <-updates:
+		if event.ClientIP != "203.0.113.10" || event.SourceName != "main" {
+			t.Fatalf("unexpected streamed event: %+v", event)
+		}
+		if event.CurrentState != model.IPStateBlocked {
+			t.Fatalf("unexpected streamed state: %+v", event)
+		}
+		if !event.Actions.CanUnblock || event.Actions.CanBlock {
+			t.Fatalf("unexpected streamed actions: %+v", event.Actions)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for streamed event")
 	}
 }
 

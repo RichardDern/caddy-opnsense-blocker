@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -199,14 +200,11 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(queryLogBody, `id="requests-table"`) {
 		t.Fatalf("requests log page should render the tabulator mount point")
 	}
-	if !strings.Contains(queryLogBody, `dataLoader: function() { return !suppressLoaderForNextDataLoad; },`) {
-		t.Fatalf("requests log page should suppress the loader during auto refresh only")
+	if !strings.Contains(queryLogBody, `new EventSource('/api/events/stream')`) || !strings.Contains(queryLogBody, `function handleLiveMessage(payload)`) {
+		t.Fatalf("requests log page should use SSE live updates")
 	}
-	if !strings.Contains(queryLogBody, `function refreshNow(silentLoading)`) || !strings.Contains(queryLogBody, `refreshTimer = window.setTimeout(function() { refreshNow(true); }, 5000);`) {
-		t.Fatalf("requests log page should trigger silent auto refreshes")
-	}
-	if !strings.Contains(queryLogBody, "Auto refresh") {
-		t.Fatalf("requests log page should expose the auto refresh toggle")
+	if !strings.Contains(queryLogBody, "Live updates") {
+		t.Fatalf("requests log page should expose the live updates toggle")
 	}
 	if !strings.Contains(queryLogBody, `/assets/tabulator/tabulator.min.js`) || !strings.Contains(queryLogBody, `/assets/tabulator/tabulator_midnight.min.css`) {
 		t.Fatalf("requests log page should load local tabulator assets")
@@ -279,14 +277,71 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	}
 }
 
+func TestHandlerStreamsEventsOverSSE(t *testing.T) {
+	t.Parallel()
+
+	app := &stubApp{stream: make(chan model.Event, 1)}
+	server := httptest.NewServer(NewHandler(app))
+	defer server.Close()
+
+	request, err := http.NewRequest(http.MethodGet, server.URL+"/api/events/stream", nil)
+	if err != nil {
+		t.Fatalf("build stream request: %v", err)
+	}
+	response, err := server.Client().Do(request)
+	if err != nil {
+		t.Fatalf("call stream endpoint: %v", err)
+	}
+	defer response.Body.Close()
+
+	if contentType := response.Header.Get("Content-Type"); !strings.Contains(contentType, "text/event-stream") {
+		t.Fatalf("unexpected content type: %q", contentType)
+	}
+
+	app.stream <- model.Event{ID: 42, ClientIP: "203.0.113.42", SourceName: "main"}
+
+	reader := bufio.NewReader(response.Body)
+	seenEvent := false
+	seenPayload := false
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		line, readErr := reader.ReadString('\n')
+		if readErr != nil {
+			t.Fatalf("read stream: %v", readErr)
+		}
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "event: request" {
+			seenEvent = true
+			continue
+		}
+		if strings.HasPrefix(trimmed, "data: ") {
+			seenPayload = strings.Contains(trimmed, `"id":42`) && strings.Contains(trimmed, `"client_ip":"203.0.113.42"`)
+			if seenPayload {
+				break
+			}
+		}
+	}
+	if !seenEvent || !seenPayload {
+		t.Fatalf("stream did not emit the expected SSE payload")
+	}
+}
+
 type stubApp struct {
 	lastAction          string
 	lastOverviewOptions model.OverviewOptions
 	lastEventOptions    model.EventListOptions
+	stream              chan model.Event
 }
 
 func (s *stubApp) CountEvents(context.Context, time.Time, model.EventListOptions) (int64, error) {
 	return 251, nil
+}
+
+func (s *stubApp) SubscribeEvents(context.Context) <-chan model.Event {
+	if s.stream == nil {
+		s.stream = make(chan model.Event)
+	}
+	return s.stream
 }
 
 func (s *stubApp) ListSourceNames() []string {
