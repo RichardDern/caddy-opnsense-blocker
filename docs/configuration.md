@@ -82,7 +82,7 @@ Current releases can collect:
 - RDAP registration details such as network name, organization, country, prefix, and abuse contact
 - Spamhaus listed or not listed status
 
-Built-in verified bot providers currently cover Google, Bing, Apple, Meta, DuckDuckGo, OpenAI, Perplexity, and Yandex.
+Built-in verified bot providers currently cover Google, Bing, Apple, Meta, DuckDuckGo, Babbar, OpenAI, Perplexity, and Yandex.
 
 When a provider publishes official crawler ranges, the daemon uses those published ranges as the source of truth and can also require a matching User-Agent token for provider families that expose several distinct crawlers.
 

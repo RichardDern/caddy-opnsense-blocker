@@ -282,6 +282,85 @@ func TestInvestigateRecognizesPerplexityBotViaEmbeddedUserAgentToken(t *testing.
 	}
 }
 
+func TestInvestigateRecognizesBabbarViaPublishedRanges(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/barkrowler-ip-ranges.json" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"prefixes":[{"ipv4Prefix":"203.0.113.0/24"},{"ipv6Prefix":"2001:db8:feed::/48"}]}`))
+	}))
+	defer server.Close()
+
+	svc := newService(
+		config.InvestigationConfig{Enabled: true, Timeout: config.Duration{Duration: time.Second}, UserAgent: "test-agent", SpamhausEnabled: true},
+		server.Client(),
+		&fakeResolver{},
+		log.New(testWriter{t}, "", 0),
+		[]botProvider{{
+			ID:                 "babbar_barkrowler_official",
+			Name:               "Barkrowler",
+			Icon:               "🤖",
+			SourceFormat:       "json_prefixes",
+			CacheTTL:           time.Hour,
+			IPRangeURLs:        []string{server.URL + "/barkrowler-ip-ranges.json"},
+			ReverseDNSSuffixes: []string{".babbar.eu"},
+			UserAgentPrefixes: []string{
+				"barkrowler",
+			},
+		}},
+		map[string]string{},
+	)
+
+	investigation, err := svc.Investigate(context.Background(), "203.0.113.18", []string{"Mozilla/5.0 (compatible; Barkrowler/0.9; +https://babbar.tech/crawler)"})
+	if err != nil {
+		t.Fatalf("investigate ip: %v", err)
+	}
+	if investigation.Bot == nil || investigation.Bot.Name != "Barkrowler" || !investigation.Bot.Verified {
+		t.Fatalf("expected verified Barkrowler match, got %+v", investigation.Bot)
+	}
+	if investigation.Bot.Method != "user_agent+published_ranges" {
+		t.Fatalf("expected combined published range verification, got %+v", investigation.Bot)
+	}
+}
+
+func TestInvestigateRecognizesBabbarViaReverseDNS(t *testing.T) {
+	t.Parallel()
+
+	resolver := &fakeResolver{
+		reverse: map[string][]string{"203.0.113.77": {"crawl-77.babbar.eu."}},
+		forward: map[string][]net.IPAddr{"crawl-77.babbar.eu": {{IP: net.ParseIP("203.0.113.77")}}},
+	}
+
+	svc := newService(
+		config.InvestigationConfig{Enabled: true, Timeout: config.Duration{Duration: time.Second}, UserAgent: "test-agent", SpamhausEnabled: true},
+		http.DefaultClient,
+		resolver,
+		log.New(testWriter{t}, "", 0),
+		[]botProvider{{
+			ID:                 "babbar_barkrowler_official",
+			Name:               "Barkrowler",
+			Icon:               "🤖",
+			CacheTTL:           time.Hour,
+			ReverseDNSSuffixes: []string{".babbar.eu"},
+		}},
+		map[string]string{},
+	)
+
+	investigation, err := svc.Investigate(context.Background(), "203.0.113.77", []string{"Mozilla/5.0 (compatible; Barkrowler/0.9; +https://babbar.tech/crawler)"})
+	if err != nil {
+		t.Fatalf("investigate ip: %v", err)
+	}
+	if investigation.Bot == nil || investigation.Bot.Name != "Barkrowler" || !investigation.Bot.Verified {
+		t.Fatalf("expected verified Barkrowler reverse DNS match, got %+v", investigation.Bot)
+	}
+	if investigation.Bot.Method != "reverse_dns+fcrdns" {
+		t.Fatalf("expected reverse DNS verification, got %+v", investigation.Bot)
+	}
+}
+
 func TestInvestigateRecognizesYandexViaReverseDNS(t *testing.T) {
 	t.Parallel()
 

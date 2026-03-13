@@ -570,6 +570,18 @@ func defaultBotProviders() []botProvider {
 			IPRangeURLs:  []string{"https://duckduckgo.com/duckduckbot.json"},
 		},
 		{
+			ID:                 "babbar_barkrowler_official",
+			Name:               "Barkrowler",
+			Icon:               "🤖",
+			SourceFormat:       "json_prefixes",
+			CacheTTL:           24 * time.Hour,
+			IPRangeURLs:        []string{"https://www.babbar.tech/barkrowler-ip-ranges.json"},
+			ReverseDNSSuffixes: []string{".babbar.eu"},
+			UserAgentPrefixes: []string{
+				"barkrowler",
+			},
+		},
+		{
 			ID:           "openai_gptbot_official",
 			Name:         "GPTBot",
 			Icon:         "🤖",

@@ -63,7 +63,7 @@
 - The background worker only fills in missing investigations; it does not continuously re-check cached intelligence.
 - Opening an IP details page reuses the cached investigation.
 - `Refresh investigation` is the explicit action that forces a new lookup.
-- Verified bot detection currently uses built-in provider logic for Google, Bing, Apple, Meta, DuckDuckGo, OpenAI, Perplexity, and Yandex.
+- Verified bot detection currently uses built-in provider logic for Google, Bing, Apple, Meta, DuckDuckGo, Babbar, OpenAI, Perplexity, and Yandex.
 - When an official crawler publishes IP ranges, the daemon prefers those ranges and can combine them with User-Agent verification when the provider documents distinct bot user agents.
 - When an address is not identified as a verified bot, the daemon can collect reverse DNS, forward-confirmed reverse DNS, RDAP registration details, and Spamhaus DNSBL status.
 
