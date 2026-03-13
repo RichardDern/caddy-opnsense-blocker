@@ -41,6 +41,7 @@ type handler struct {
 type pageData struct {
 	Title   string
 	IP      string
+	BackURL string
 	Sources []string
 }
 
@@ -111,7 +112,49 @@ func (h *handler) handleIPPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	renderTemplate(w, h.ipDetailsPage, pageData{Title: "IP details", IP: ip})
+	renderTemplate(w, h.ipDetailsPage, pageData{Title: "IP details", IP: ip, BackURL: resolveBackURL(r)})
+}
+
+func resolveBackURL(r *http.Request) string {
+	if target, ok := sanitizeBackURL(r.URL.Query().Get("back"), r); ok {
+		return target
+	}
+	if target, ok := sanitizeBackURL(r.Referer(), r); ok {
+		return target
+	}
+	return "/"
+}
+
+func sanitizeBackURL(raw string, r *http.Request) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", false
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", false
+	}
+	if parsed.IsAbs() {
+		if !strings.EqualFold(parsed.Hostname(), r.Host) && !strings.EqualFold(parsed.Host, r.Host) {
+			return "", false
+		}
+		requestURI := parsed.RequestURI()
+		if requestURI == "" {
+			return "/", true
+		}
+		if strings.HasPrefix(requestURI, "//") {
+			return "", false
+		}
+		return requestURI, true
+	}
+	requestURI := parsed.RequestURI()
+	if requestURI == "" {
+		return "", false
+	}
+	if !strings.HasPrefix(requestURI, "/") || strings.HasPrefix(requestURI, "//") {
+		return "", false
+	}
+	return requestURI, true
 }
 
 func (h *handler) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -856,6 +899,11 @@ const overviewHTML = `<!doctype html>
       return '<span class="bot-chip ' + escapeHtml(visual.className) + ' ' + statusClass + '" title="' + escapeHtml(title) + '">' + escapeHtml(visual.short) + '</span>';
     }
 
+    function buildIPDetailsHref(ip) {
+      const current = window.location.pathname + window.location.search + window.location.hash;
+      return '/ips/' + encodeURIComponent(ip) + '?back=' + encodeURIComponent(current);
+    }
+
     function renderTopIPs(items, primaryMetric) {
       const visibleItems = Array.isArray(items) ? items : [];
       if (!visibleItems.length) {
@@ -866,7 +914,7 @@ const overviewHTML = `<!doctype html>
         return [
           '<li class="leader-item">',
           '  <div class="leader-main">',
-          '    <div class="ip-cell mono">' + renderBotChip(item.bot) + '<a href="/ips/' + encodeURIComponent(item.ip) + '">' + escapeHtml(item.ip) + '</a></div>',
+          '    <div class="ip-cell mono">' + renderBotChip(item.bot) + '<a href="' + buildIPDetailsHref(item.ip) + '">' + escapeHtml(item.ip) + '</a></div>',
           '    <span class="leader-value">' + escapeHtml(primaryValue) + '</span>',
           '  </div>',
           '</li>'
@@ -1605,6 +1653,11 @@ const queryLogHTML = `<!doctype html>
       return '<span class="bot-chip ' + escapeHtml(visual.className) + ' ' + statusClass + '" title="' + escapeHtml(title) + '">' + escapeHtml(visual.short) + '</span>';
     }
 
+    function buildIPDetailsHref(ip) {
+      const current = window.location.pathname + window.location.search + window.location.hash;
+      return '/ips/' + encodeURIComponent(ip) + '?back=' + encodeURIComponent(current);
+    }
+
     function actionIconSVG(kind) {
       if (kind === 'unblock') {
         return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M9 11V8a3 3 0 0 1 5.8-1.1"></path><path d="M16 4.5a3 3 0 0 1 1 2.2"></path></svg>';
@@ -2144,7 +2197,7 @@ const queryLogHTML = `<!doctype html>
     function ipFormatter(cell) {
       const data = cell.getRow().getData();
       const ip = data.client_ip || '—';
-      return '<div class="ip-cell">' + renderBotChip(data.bot) + '<a class="ip-link mono" href="/ips/' + encodeURIComponent(ip) + '" title="' + escapeHtml(ip) + '">' + escapeHtml(ip) + '</a></div>';
+      return '<div class="ip-cell">' + renderBotChip(data.bot) + '<a class="ip-link mono" href="' + buildIPDetailsHref(ip) + '" title="' + escapeHtml(ip) + '">' + escapeHtml(ip) + '</a></div>';
     }
 
     function methodFormatter(cell) {
@@ -2385,7 +2438,7 @@ const ipDetailsHTML = `<!doctype html>
 </head>
 <body data-ip="{{ .IP }}">
   <header>
-    <div><a href="/">← Back</a></div>
+    <div><a href="{{ .BackURL }}">← Back</a></div>
     <h1 class="mono">{{ .IP }}</h1>
   </header>
   <main>

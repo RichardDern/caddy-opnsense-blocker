@@ -250,7 +250,7 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	}
 
 	recorder = httptest.NewRecorder()
-	request = httptest.NewRequest(http.MethodGet, "/ips/203.0.113.10", nil)
+	request = httptest.NewRequest(http.MethodGet, "/ips/203.0.113.10?back=%2Frequests%3Fpage%3D2", nil)
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("unexpected ip details page status: %d", recorder.Code)
@@ -274,6 +274,9 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if strings.Contains(body, `const ip = "\"203.0.113.10\"";`) {
 		t.Fatalf("ip details page still renders a doubly quoted IP")
 	}
+	if !strings.Contains(body, `href="/requests?page=2"`) {
+		t.Fatalf("ip details page should preserve the calling page in its back link")
+	}
 	if strings.Contains(body, `refresh().then(() => investigate());`) {
 		t.Fatalf("ip details page should not auto-refresh investigation on load")
 	}
@@ -288,6 +291,16 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	}
 	if !(investigationIndex < decisionsIndex && decisionsIndex < requestsIndex) {
 		t.Fatalf("expected Decisions block right after Investigation block")
+	}
+
+	recorder = httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodGet, "/ips/203.0.113.10?back=https://evil.example/steal", nil)
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("unexpected ip details page status: %d", recorder.Code)
+	}
+	if !strings.Contains(recorder.Body.String(), `href="/"`) {
+		t.Fatalf("ip details page should reject unsafe back targets")
 	}
 }
 
