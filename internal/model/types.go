@@ -235,11 +235,11 @@ type EventListOptions struct {
 	ShowAllowed   bool
 	ReviewOnly    bool
 	Offset        int
-	Source        string
-	Method        string
-	StatusFilter  string
-	State         string
-	BotFilter     string
+	Sources       []string
+	Methods       []string
+	StatusFilters []string
+	States        []string
+	BotFilters    []string
 	SortBy        string
 	SortDesc      bool
 }

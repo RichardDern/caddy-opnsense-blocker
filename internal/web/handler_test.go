@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +59,7 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	}
 
 	recorder = httptest.NewRecorder()
-	request = httptest.NewRequest(http.MethodGet, "/api/events?hours=24&limit=250&page=2&source=main&method=GET&status=4xx&state=review&bot_filter=known&sort_by=status&sort_dir=asc", nil)
+	request = httptest.NewRequest(http.MethodGet, "/api/events?hours=24&limit=250&page=2&source=main&source=gitea&method=GET&method=POST&status=4xx&status=403&state=review&state=blocked&bot_filter=known&bot_filter=possible&sort_by=status&sort_dir=asc", nil)
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("unexpected filtered events status: %d", recorder.Code)
@@ -74,11 +75,11 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 		t.Fatalf("event page should expose tabulator pagination metadata: %+v", eventPage)
 	}
 	if app.lastEventOptions.Offset != 250 ||
-		app.lastEventOptions.Source != "main" ||
-		app.lastEventOptions.Method != "GET" ||
-		app.lastEventOptions.StatusFilter != "4xx" ||
-		app.lastEventOptions.State != string(model.IPStateReview) ||
-		app.lastEventOptions.BotFilter != "known" ||
+		!reflect.DeepEqual(app.lastEventOptions.Sources, []string{"main", "gitea"}) ||
+		!reflect.DeepEqual(app.lastEventOptions.Methods, []string{"GET", "POST"}) ||
+		!reflect.DeepEqual(app.lastEventOptions.StatusFilters, []string{"4xx", "403"}) ||
+		!reflect.DeepEqual(app.lastEventOptions.States, []string{string(model.IPStateReview), string(model.IPStateBlocked)}) ||
+		!reflect.DeepEqual(app.lastEventOptions.BotFilters, []string{"known", "possible"}) ||
 		app.lastEventOptions.SortBy != "status" ||
 		app.lastEventOptions.SortDesc ||
 		app.lastEventOptions.ReviewOnly {
@@ -179,14 +180,17 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(queryLogBody, "Filters, pagination, and columns") {
 		t.Fatalf("requests log page should expose the collapsible controls panel")
 	}
-	if !strings.Contains(queryLogBody, `<select id="source-filter">`) || !strings.Contains(queryLogBody, `<option value="main">main</option>`) {
-		t.Fatalf("requests log page should expose a source dropdown with configured sources")
+	if !strings.Contains(queryLogBody, `<select id="source-filter" multiple`) || !strings.Contains(queryLogBody, `<option value="main">main</option>`) {
+		t.Fatalf("requests log page should expose a multi-select source filter with configured sources")
 	}
-	if !strings.Contains(queryLogBody, `<select id="method-filter">`) || !strings.Contains(queryLogBody, `<option value="POST">POST</option>`) {
-		t.Fatalf("requests log page should expose a method dropdown")
+	if !strings.Contains(queryLogBody, `<select id="method-filter" multiple`) || !strings.Contains(queryLogBody, `<option value="POST">POST</option>`) {
+		t.Fatalf("requests log page should expose a multi-select method filter")
 	}
-	if !strings.Contains(queryLogBody, `<select id="status-filter">`) || !strings.Contains(queryLogBody, `<option value="4xx">4xx</option>`) {
-		t.Fatalf("requests log page should expose a structured HTTP status dropdown")
+	if !strings.Contains(queryLogBody, `<select id="status-filter" multiple`) || !strings.Contains(queryLogBody, `<option value="4xx">4xx</option>`) {
+		t.Fatalf("requests log page should expose a structured multi-select HTTP status filter")
+	}
+	if !strings.Contains(queryLogBody, `<select id="state-filter" multiple`) || !strings.Contains(queryLogBody, `<select id="bot-filter" multiple`) {
+		t.Fatalf("requests log page should expose multi-select state and bot filters")
 	}
 	if !strings.Contains(queryLogBody, "Rows per page") {
 		t.Fatalf("requests log page should expose pagination settings")

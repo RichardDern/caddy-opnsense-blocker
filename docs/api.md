@@ -74,21 +74,26 @@ Query parameters:
   - one-based page number
 - `source`
   - optional
+  - repeat the parameter to OR multiple sources together
   - exact source name match, case-insensitive
 - `method`
   - optional
+  - repeat the parameter to OR multiple methods together
   - exact HTTP method match, case-insensitive
   - use `OTHER` to match methods outside the common set (`GET`, `POST`, `HEAD`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`)
 - `status`
   - optional
+  - repeat the parameter to OR multiple status selectors together
   - accepts a full HTTP status code such as `404`
   - also accepts a class selector such as `4xx` or `5xx`
 - `state`
   - optional
+  - repeat the parameter to OR multiple states together
   - one of `observed`, `review`, `blocked`, `allowed`
 - `bot_filter`
   - optional
   - default: `all`
+  - repeat the parameter to OR multiple bot categories together
   - accepted values: `all`, `known`, `possible`, `any`, `non-bot`
 - `sort_by`
   - optional

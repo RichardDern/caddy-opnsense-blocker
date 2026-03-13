@@ -429,24 +429,27 @@ func TestStoreListEventsSupportsFiltersAndSorting(t *testing.T) {
 	}
 
 	items, err := db.ListEvents(ctx, baseTime.Add(-time.Minute), 10, model.EventListOptions{
-		Source:       "main",
-		Method:       "GET",
-		StatusFilter: "4xx",
-		State:        string(model.IPStateReview),
-		BotFilter:    "known",
-		SortBy:       "status",
-		SortDesc:     false,
+		Sources:       []string{"main", "gitea"},
+		Methods:       []string{"GET", "POST"},
+		StatusFilters: []string{"401", "404"},
+		States:        []string{string(model.IPStateReview)},
+		BotFilters:    []string{"known", "non-bot"},
+		SortBy:        "status",
+		SortDesc:      false,
 	})
 	if err != nil {
 		t.Fatalf("list events with filters: %v", err)
 	}
-	if len(items) != 2 {
-		t.Fatalf("expected 2 filtered items, got %+v", items)
+	if len(items) != 3 {
+		t.Fatalf("expected 3 filtered items, got %+v", items)
 	}
 	if items[0].ClientIP != "203.0.113.11" || items[0].Status != 401 {
 		t.Fatalf("unexpected first filtered row: %+v", items[0])
 	}
 	if items[1].ClientIP != "203.0.113.10" || items[1].Status != 404 {
 		t.Fatalf("unexpected second filtered row: %+v", items[1])
+	}
+	if items[2].ClientIP != "203.0.113.30" || items[2].Status != 404 {
+		t.Fatalf("unexpected third filtered row: %+v", items[2])
 	}
 }

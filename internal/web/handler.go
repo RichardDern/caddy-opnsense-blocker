@@ -156,9 +156,9 @@ func (h *handler) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 	if page <= 0 {
 		page = 1
 	}
-	stateFilter := strings.TrimSpace(r.URL.Query().Get("state"))
-	if stateFilter == "" && queryBool(r, "review_only", false) {
-		stateFilter = string(model.IPStateReview)
+	stateFilters := queryList(r, "state")
+	if len(stateFilters) == 0 && queryBool(r, "review_only", false) {
+		stateFilters = []string{string(model.IPStateReview)}
 	}
 	since := time.Now().UTC().Add(-time.Duration(hours) * time.Hour)
 	options := model.EventListOptions{
@@ -166,11 +166,11 @@ func (h *handler) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 		ShowAllowed:   queryBool(r, "show_allowed", true),
 		ReviewOnly:    queryBool(r, "review_only", false),
 		Offset:        (page - 1) * limit,
-		Source:        strings.TrimSpace(r.URL.Query().Get("source")),
-		Method:        strings.TrimSpace(r.URL.Query().Get("method")),
-		StatusFilter:  strings.TrimSpace(r.URL.Query().Get("status")),
-		State:         stateFilter,
-		BotFilter:     strings.TrimSpace(r.URL.Query().Get("bot_filter")),
+		Sources:       queryList(r, "source"),
+		Methods:       queryList(r, "method"),
+		StatusFilters: queryList(r, "status"),
+		States:        stateFilters,
+		BotFilters:    queryList(r, "bot_filter"),
 		SortBy:        strings.TrimSpace(r.URL.Query().Get("sort_by")),
 		SortDesc:      !strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("sort_dir")), "asc"),
 	}
@@ -416,6 +416,32 @@ func queryBool(r *http.Request, name string, fallback bool) bool {
 	default:
 		return fallback
 	}
+}
+
+func queryList(r *http.Request, name string) []string {
+	if r == nil {
+		return nil
+	}
+	values, ok := r.URL.Query()[name]
+	if !ok || len(values) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(values))
+	items := make([]string, 0, len(values))
+	for _, raw := range values {
+		for _, part := range strings.Split(raw, ",") {
+			value := strings.TrimSpace(part)
+			if value == "" {
+				continue
+			}
+			if _, exists := seen[value]; exists {
+				continue
+			}
+			seen[value] = struct{}{}
+			items = append(items, value)
+		}
+	}
+	return items
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -1127,6 +1153,9 @@ const queryLogHTML = `<!doctype html>
     .field { display: grid; gap: .35rem; }
     .field label { font-size: .85rem; color: #cbd5e1; }
     .field input, .field select { width: 100%; box-sizing: border-box; padding: .55rem .65rem; border-radius: .55rem; border: 1px solid #334155; background: #0f172a; color: #e2e8f0; }
+    .field select[multiple] { min-height: 8.5rem; padding: .35rem; }
+    .field select[multiple] option { padding: .3rem .45rem; border-radius: .35rem; }
+    .field-hint { font-size: .78rem; color: #94a3b8; }
     .field.inline-toggle { display: flex; align-items: center; gap: .55rem; padding-top: 1.7rem; }
     .field.inline-toggle input { width: auto; }
     .columns-field { grid-column: 1 / -1; }
@@ -1227,19 +1256,18 @@ const queryLogHTML = `<!doctype html>
     <details class="panel controls-panel" id="options-panel">
       <summary>Filters, pagination, and columns</summary>
       <div class="controls-body">
-        <div class="controls-help muted">Sort by clicking a column header. Filters remain server-side, while Tabulator handles rendering and pagination.</div>
+        <div class="controls-help muted">Sort by clicking a column header. Use Ctrl/Cmd-click for multi-select filters. Filters remain server-side, while Tabulator handles rendering and pagination.</div>
         <form class="filters-grid" id="controls-form" onsubmit="applyFilters(event)">
           <div class="field">
             <label for="source-filter">Source</label>
-            <select id="source-filter">
-              <option value="">Any source</option>
+            <select id="source-filter" multiple size="4">
               {{ range .Sources }}<option value="{{ . }}">{{ . }}</option>{{ end }}
             </select>
+            <div class="field-hint">Leave empty for any source.</div>
           </div>
           <div class="field">
             <label for="method-filter">Method</label>
-            <select id="method-filter">
-              <option value="">Any method</option>
+            <select id="method-filter" multiple size="5">
               <option value="GET">GET</option>
               <option value="POST">POST</option>
               <option value="HEAD">HEAD</option>
@@ -1249,11 +1277,11 @@ const queryLogHTML = `<!doctype html>
               <option value="OPTIONS">OPTIONS</option>
               <option value="OTHER">OTHER</option>
             </select>
+            <div class="field-hint">Leave empty for any method.</div>
           </div>
           <div class="field">
             <label for="status-filter">HTTP status</label>
-            <select id="status-filter">
-              <option value="">Any status</option>
+            <select id="status-filter" multiple size="6">
               <optgroup label="Status classes">
                 <option value="2xx">2xx</option>
                 <option value="3xx">3xx</option>
@@ -1277,26 +1305,27 @@ const queryLogHTML = `<!doctype html>
                 <option value="504">504</option>
               </optgroup>
             </select>
+            <div class="field-hint">Leave empty for any status.</div>
           </div>
           <div class="field">
             <label for="state-filter">State</label>
-            <select id="state-filter">
-              <option value="">All</option>
+            <select id="state-filter" multiple size="4">
               <option value="observed">Observed</option>
               <option value="review">Review</option>
               <option value="blocked">Blocked</option>
               <option value="allowed">Allowed</option>
             </select>
+            <div class="field-hint">Leave empty for all states.</div>
           </div>
           <div class="field">
             <label for="bot-filter">Bots</label>
-            <select id="bot-filter">
-              <option value="all">All traffic</option>
-              <option value="known">Known bots only</option>
-              <option value="possible">Possible bots only</option>
+            <select id="bot-filter" multiple size="4">
+              <option value="known">Known bots</option>
+              <option value="possible">Possible bots</option>
               <option value="any">Any bot</option>
-              <option value="non-bot">Non-bots only</option>
+              <option value="non-bot">Non-bots</option>
             </select>
+            <div class="field-hint">Leave empty for all traffic.</div>
           </div>
           <div class="field">
             <label for="page-size">Rows per page</label>
@@ -1351,11 +1380,11 @@ const queryLogHTML = `<!doctype html>
   <script>
     const recentHours = 24;
     const defaultVisibleColumns = { method: true, source: true, status: true, state: true, reason: true, actions: true };
-    let sourceFilter = loadStringPreference('cob.requests.source', '');
-    let methodFilter = loadStringPreference('cob.requests.method', '');
-    let statusFilter = loadStringPreference('cob.requests.status', '');
-    let stateFilter = loadStringPreference('cob.requests.state', '');
-    let botFilter = loadStringPreference('cob.requests.botFilter', 'all');
+    let sourceFilters = loadArrayPreference('cob.requests.source', []);
+    let methodFilters = loadArrayPreference('cob.requests.method', []);
+    let statusFilters = loadArrayPreference('cob.requests.status', []);
+    let stateFilters = loadArrayPreference('cob.requests.state', []).filter(function(value) { return value !== 'all'; });
+    let botFilters = loadArrayPreference('cob.requests.botFilter', []).filter(function(value) { return value !== 'all'; });
     let pageSize = loadStringPreference('cob.requests.pageSizeTabulator', '25');
     let autoRefresh = loadBooleanPreference('cob.requests.autoRefresh', false);
     let panelOpen = loadBooleanPreference('cob.requests.panelOpen', false);
@@ -1395,6 +1424,84 @@ const queryLogHTML = `<!doctype html>
         localStorage.setItem(key, value);
       } catch (error) {
       }
+    }
+
+    function uniqueValues(values) {
+      const seen = new Set();
+      const items = [];
+      for (const raw of Array.isArray(values) ? values : []) {
+        const value = String(raw || '').trim();
+        if (!value || seen.has(value)) {
+          continue;
+        }
+        seen.add(value);
+        items.push(value);
+      }
+      return items;
+    }
+
+    function loadArrayPreference(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw === null) {
+          return uniqueValues(fallback);
+        }
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            return uniqueValues(parsed);
+          }
+          if (typeof parsed === 'string') {
+            return uniqueValues(parsed ? [parsed] : fallback);
+          }
+        } catch (error) {
+          return uniqueValues(raw ? [raw] : fallback);
+        }
+      } catch (error) {
+      }
+      return uniqueValues(fallback);
+    }
+
+    function saveArrayPreference(key, values) {
+      try {
+        localStorage.setItem(key, JSON.stringify(uniqueValues(values)));
+      } catch (error) {
+      }
+    }
+
+    function selectValues(selectId) {
+      const select = document.getElementById(selectId);
+      if (!select) {
+        return [];
+      }
+      return uniqueValues(Array.from(select.selectedOptions || []).map(function(option) {
+        return option.value;
+      }));
+    }
+
+    function applySelectValues(selectId, values) {
+      const select = document.getElementById(selectId);
+      if (!select) {
+        return;
+      }
+      const selected = new Set(uniqueValues(values));
+      Array.from(select.options || []).forEach(function(option) {
+        option.selected = selected.has(option.value);
+      });
+    }
+
+    function formatSelectionSummary(label, values, transform) {
+      const items = uniqueValues(values);
+      if (items.length === 0) {
+        return '';
+      }
+      const normalized = typeof transform === 'function'
+        ? items.map(transform).filter(Boolean)
+        : items;
+      if (normalized.length === 0) {
+        return '';
+      }
+      return label + '=' + normalized.join(',');
     }
 
     function loadColumnPreferences() {
@@ -1545,11 +1652,11 @@ const queryLogHTML = `<!doctype html>
     }
 
     function applyControls() {
-      document.getElementById('source-filter').value = sourceFilter;
-      document.getElementById('method-filter').value = methodFilter;
-      document.getElementById('status-filter').value = statusFilter;
-      document.getElementById('state-filter').value = stateFilter;
-      document.getElementById('bot-filter').value = botFilter;
+      applySelectValues('source-filter', sourceFilters);
+      applySelectValues('method-filter', methodFilters);
+      applySelectValues('status-filter', statusFilters);
+      applySelectValues('state-filter', stateFilters);
+      applySelectValues('bot-filter', botFilters);
       document.getElementById('page-size').value = pageSize;
       document.getElementById('auto-refresh-toggle').checked = autoRefresh;
       document.getElementById('options-panel').open = panelOpen;
@@ -1567,22 +1674,22 @@ const queryLogHTML = `<!doctype html>
     }
 
     function readControls() {
-      sourceFilter = document.getElementById('source-filter').value.trim();
-      methodFilter = document.getElementById('method-filter').value.trim();
-      statusFilter = document.getElementById('status-filter').value.trim();
-      stateFilter = document.getElementById('state-filter').value;
-      botFilter = document.getElementById('bot-filter').value;
+      sourceFilters = selectValues('source-filter');
+      methodFilters = selectValues('method-filter');
+      statusFilters = selectValues('status-filter');
+      stateFilters = selectValues('state-filter');
+      botFilters = selectValues('bot-filter');
       pageSize = document.getElementById('page-size').value;
       autoRefresh = document.getElementById('auto-refresh-toggle').checked;
       readColumnControls();
     }
 
     function saveControls() {
-      saveStringPreference('cob.requests.source', sourceFilter);
-      saveStringPreference('cob.requests.method', methodFilter);
-      saveStringPreference('cob.requests.status', statusFilter);
-      saveStringPreference('cob.requests.state', stateFilter);
-      saveStringPreference('cob.requests.botFilter', botFilter);
+      saveArrayPreference('cob.requests.source', sourceFilters);
+      saveArrayPreference('cob.requests.method', methodFilters);
+      saveArrayPreference('cob.requests.status', statusFilters);
+      saveArrayPreference('cob.requests.state', stateFilters);
+      saveArrayPreference('cob.requests.botFilter', botFilters);
       saveStringPreference('cob.requests.pageSizeTabulator', pageSize);
       saveBooleanPreference('cob.requests.autoRefresh', autoRefresh);
       saveBooleanPreference('cob.requests.panelOpen', panelOpen);
@@ -1591,11 +1698,16 @@ const queryLogHTML = `<!doctype html>
 
     function updateControlsSummary() {
       const parts = [];
-      if (sourceFilter) { parts.push('source=' + sourceFilter); }
-      if (methodFilter) { parts.push('method=' + methodFilter.toUpperCase()); }
-      if (statusFilter) { parts.push('status=' + statusFilter); }
-      if (stateFilter) { parts.push('state=' + stateFilter); }
-      if (botFilter && botFilter !== 'all') { parts.push('bots=' + botFilter); }
+      const sourceSummary = formatSelectionSummary('source', sourceFilters);
+      if (sourceSummary) { parts.push(sourceSummary); }
+      const methodSummary = formatSelectionSummary('method', methodFilters, function(value) { return String(value).toUpperCase(); });
+      if (methodSummary) { parts.push(methodSummary); }
+      const statusSummary = formatSelectionSummary('status', statusFilters);
+      if (statusSummary) { parts.push(statusSummary); }
+      const stateSummary = formatSelectionSummary('state', stateFilters);
+      if (stateSummary) { parts.push(stateSummary); }
+      const botSummary = formatSelectionSummary('bots', botFilters);
+      if (botSummary) { parts.push(botSummary); }
       const hidden = Object.keys(defaultVisibleColumns).filter(key => visibleColumns[key] === false);
       if (hidden.length > 0) { parts.push('hidden=' + hidden.join(',')); }
       const sort = currentSort();
@@ -1678,50 +1790,71 @@ const queryLogHTML = `<!doctype html>
     }
 
     function matchesStatusFilter(statusValue) {
-      if (!statusFilter) {
+      if (statusFilters.length === 0) {
         return true;
       }
       const status = Number(statusValue || 0);
       if (!Number.isFinite(status) || status <= 0) {
         return false;
       }
-      if (/^[1-5]xx$/i.test(statusFilter)) {
-        return Math.floor(status / 100) === Number(statusFilter[0]);
+      return statusFilters.some(function(filter) {
+        if (/^[1-5]xx$/i.test(filter)) {
+          return Math.floor(status / 100) === Number(filter[0]);
+        }
+        return String(status) === String(filter);
+      });
+    }
+
+    function matchesMethodFilter(methodValue) {
+      if (methodFilters.length === 0) {
+        return true;
       }
-      return String(status) === statusFilter;
+      const normalized = String(methodValue || '').toUpperCase();
+      return methodFilters.some(function(filter) {
+        const candidate = String(filter || '').toUpperCase();
+        if (candidate === 'OTHER') {
+          return !['GET', 'POST', 'HEAD', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'].includes(normalized);
+        }
+        return candidate === normalized;
+      });
     }
 
     function matchesBotFilter(item) {
+      if (botFilters.length === 0) {
+        return true;
+      }
       const hasBot = Boolean(item && item.bot);
       const isVerifiedBot = Boolean(item && item.bot && item.bot.verified);
-      switch (botFilter) {
-        case 'known':
-          return isVerifiedBot;
-        case 'possible':
-          return hasBot && !isVerifiedBot;
-        case 'any':
-          return hasBot;
-        case 'non-bot':
-          return !hasBot;
-        default:
-          return true;
-      }
+      return botFilters.some(function(filter) {
+        switch (filter) {
+          case 'known':
+            return isVerifiedBot;
+          case 'possible':
+            return hasBot && !isVerifiedBot;
+          case 'any':
+            return hasBot;
+          case 'non-bot':
+            return !hasBot;
+          default:
+            return true;
+        }
+      });
     }
 
     function matchesLiveEvent(item) {
       if (!item || typeof item !== 'object') {
         return false;
       }
-      if (sourceFilter && String(item.source_name || '') !== sourceFilter) {
+      if (sourceFilters.length > 0 && !sourceFilters.includes(String(item.source_name || ''))) {
         return false;
       }
-      if (methodFilter && String(item.method || '').toUpperCase() !== methodFilter.toUpperCase()) {
+      if (!matchesMethodFilter(item.method)) {
         return false;
       }
       if (!matchesStatusFilter(item.status)) {
         return false;
       }
-      if (stateFilter && String(item.current_state || '') !== stateFilter) {
+      if (stateFilters.length > 0 && !stateFilters.includes(String(item.current_state || ''))) {
         return false;
       }
       if (!matchesBotFilter(item)) {
@@ -1822,11 +1955,11 @@ const queryLogHTML = `<!doctype html>
       query.set('hours', String(recentHours));
       query.set('page', String(params.page || 1));
       query.set('limit', String(pageSize));
-      if (sourceFilter) { query.set('source', sourceFilter); }
-      if (methodFilter) { query.set('method', methodFilter); }
-      if (statusFilter) { query.set('status', statusFilter); }
-      if (stateFilter) { query.set('state', stateFilter); }
-      if (botFilter && botFilter !== 'all') { query.set('bot_filter', botFilter); }
+      sourceFilters.forEach(function(value) { query.append('source', value); });
+      methodFilters.forEach(function(value) { query.append('method', value); });
+      statusFilters.forEach(function(value) { query.append('status', value); });
+      stateFilters.forEach(function(value) { query.append('state', value); });
+      botFilters.forEach(function(value) { query.append('bot_filter', value); });
       const sorters = Array.isArray(params.sorters) ? params.sorters : [];
       if (sorters.length > 0) {
         query.set('sort_by', String(sorters[0].field || 'time'));
@@ -1898,11 +2031,11 @@ const queryLogHTML = `<!doctype html>
     }
 
     function resetControls() {
-      sourceFilter = '';
-      methodFilter = '';
-      statusFilter = '';
-      stateFilter = '';
-      botFilter = 'all';
+      sourceFilters = [];
+      methodFilters = [];
+      statusFilters = [];
+      stateFilters = [];
+      botFilters = [];
       pageSize = '25';
       autoRefresh = false;
       visibleColumns = { ...defaultVisibleColumns };

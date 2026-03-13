@@ -262,20 +262,63 @@ func normalizedEventStateExpression() string {
 	return `CASE WHEN COALESCE(s.state, '') = '' THEN '` + string(model.IPStateObserved) + `' ELSE s.state END`
 }
 
-func parseStatusFilter(filter string) (clauses []string, args []any, err error) {
-	normalized := strings.ToLower(strings.TrimSpace(filter))
-	if normalized == "" {
-		return nil, nil, nil
+func normalizedStringList(values []string) []string {
+	if len(values) == 0 {
+		return nil
 	}
-	if len(normalized) == 3 && strings.HasSuffix(normalized, "xx") && normalized[0] >= '1' && normalized[0] <= '5' {
-		hundred := int(normalized[0]-'0') * 100
-		return []string{`e.status >= ?`, `e.status < ?`}, []any{hundred, hundred + 100}, nil
+	seen := make(map[string]struct{}, len(values))
+	items := make([]string, 0, len(values))
+	for _, value := range values {
+		normalized := strings.TrimSpace(value)
+		if normalized == "" {
+			continue
+		}
+		if _, ok := seen[normalized]; ok {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		items = append(items, normalized)
 	}
-	status, convErr := strconv.Atoi(normalized)
-	if convErr != nil || status < 100 || status > 599 {
-		return nil, nil, fmt.Errorf("invalid status filter %q", filter)
+	return items
+}
+
+func placeholders(count int) string {
+	if count <= 0 {
+		return ""
 	}
-	return []string{`e.status = ?`}, []any{status}, nil
+	parts := make([]string, count)
+	for index := range parts {
+		parts[index] = "?"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func parseStatusFilters(filters []string) (clause string, args []any, err error) {
+	normalizedFilters := normalizedStringList(filters)
+	if len(normalizedFilters) == 0 {
+		return "", nil, nil
+	}
+	parts := make([]string, 0, len(normalizedFilters))
+	args = make([]any, 0, len(normalizedFilters)*2)
+	for _, filter := range normalizedFilters {
+		normalized := strings.ToLower(strings.TrimSpace(filter))
+		if len(normalized) == 3 && strings.HasSuffix(normalized, "xx") && normalized[0] >= '1' && normalized[0] <= '5' {
+			hundred := int(normalized[0]-'0') * 100
+			parts = append(parts, `(e.status >= ? AND e.status < ?)`)
+			args = append(args, hundred, hundred+100)
+			continue
+		}
+		status, convErr := strconv.Atoi(normalized)
+		if convErr != nil || status < 100 || status > 599 {
+			return "", nil, fmt.Errorf("invalid status filter %q", filter)
+		}
+		parts = append(parts, `e.status = ?`)
+		args = append(args, status)
+	}
+	if len(parts) == 1 {
+		return parts[0], args, nil
+	}
+	return `(` + strings.Join(parts, ` OR `) + `)`, args, nil
 }
 
 func eventOrderClause(options model.EventListOptions) string {
@@ -315,17 +358,24 @@ func eventOrderClause(options model.EventListOptions) string {
 func eventFilterQueryParts(options model.EventListOptions) (joins []string, clauses []string, args []any, err error) {
 	joins = append(joins, `LEFT JOIN ip_state s ON s.ip = e.client_ip`)
 	stateExpr := normalizedEventStateExpression()
-	stateFilter := strings.ToLower(strings.TrimSpace(options.State))
-	if stateFilter == "all" {
-		stateFilter = ""
-	}
-	if stateFilter != "" {
-		switch stateFilter {
+	stateFilters := normalizedStringList(options.States)
+	filteredStates := make([]string, 0, len(stateFilters))
+	for _, stateFilter := range stateFilters {
+		normalized := strings.ToLower(strings.TrimSpace(stateFilter))
+		if normalized == "" || normalized == "all" {
+			continue
+		}
+		switch normalized {
 		case string(model.IPStateObserved), string(model.IPStateReview), string(model.IPStateBlocked), string(model.IPStateAllowed):
-			clauses = append(clauses, stateExpr+` = ?`)
-			args = append(args, stateFilter)
+			filteredStates = append(filteredStates, normalized)
 		default:
-			return nil, nil, nil, fmt.Errorf("invalid state filter %q", options.State)
+			return nil, nil, nil, fmt.Errorf("invalid state filter %q", stateFilter)
+		}
+	}
+	if len(filteredStates) > 0 {
+		clauses = append(clauses, stateExpr+` IN (`+placeholders(len(filteredStates))+`)`)
+		for _, stateFilter := range filteredStates {
+			args = append(args, stateFilter)
 		}
 	} else {
 		if !options.ShowAllowed {
@@ -337,42 +387,89 @@ func eventFilterQueryParts(options model.EventListOptions) (joins []string, clau
 			args = append(args, string(model.IPStateReview))
 		}
 	}
-	if source := strings.TrimSpace(options.Source); source != "" {
-		clauses = append(clauses, `LOWER(e.source_name) = LOWER(?)`)
-		args = append(args, source)
+	sourceFilters := normalizedStringList(options.Sources)
+	if len(sourceFilters) > 0 {
+		parts := make([]string, 0, len(sourceFilters))
+		for _, source := range sourceFilters {
+			parts = append(parts, `LOWER(e.source_name) = LOWER(?)`)
+			args = append(args, source)
+		}
+		clauses = append(clauses, `(`+strings.Join(parts, ` OR `)+`)`)
 	}
-	if method := strings.TrimSpace(options.Method); method != "" {
-		if strings.EqualFold(method, "other") {
-			clauses = append(clauses, `UPPER(COALESCE(e.method, '')) NOT IN ('GET', 'POST', 'HEAD', 'PUT', 'DELETE', 'PATCH', 'OPTIONS')`)
-		} else {
-			clauses = append(clauses, `UPPER(COALESCE(e.method, '')) = ?`)
-			args = append(args, strings.ToUpper(method))
+	methodFilters := normalizedStringList(options.Methods)
+	if len(methodFilters) > 0 {
+		methodExpr := `UPPER(COALESCE(e.method, ''))`
+		standardMethods := []string{"GET", "POST", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"}
+		parts := make([]string, 0, len(methodFilters))
+		methodArgs := make([]any, 0, len(methodFilters))
+		knownMethods := make([]string, 0, len(methodFilters))
+		includeOther := false
+		for _, method := range methodFilters {
+			normalized := strings.ToUpper(strings.TrimSpace(method))
+			if normalized == "" {
+				continue
+			}
+			if normalized == "OTHER" {
+				includeOther = true
+				continue
+			}
+			knownMethods = append(knownMethods, normalized)
+		}
+		if len(knownMethods) > 0 {
+			parts = append(parts, methodExpr+` IN (`+placeholders(len(knownMethods))+`)`)
+			for _, method := range knownMethods {
+				methodArgs = append(methodArgs, method)
+			}
+		}
+		if includeOther {
+			parts = append(parts, methodExpr+` NOT IN (`+placeholders(len(standardMethods))+`)`)
+			for _, method := range standardMethods {
+				methodArgs = append(methodArgs, method)
+			}
+		}
+		if len(parts) > 0 {
+			clauses = append(clauses, `(`+strings.Join(parts, ` OR `)+`)`)
+			args = append(args, methodArgs...)
 		}
 	}
-	statusClauses, statusArgs, statusErr := parseStatusFilter(options.StatusFilter)
+	statusClause, statusArgs, statusErr := parseStatusFilters(options.StatusFilters)
 	if statusErr != nil {
 		return nil, nil, nil, statusErr
 	}
-	clauses = append(clauses, statusClauses...)
-	args = append(args, statusArgs...)
-	botFilter := strings.ToLower(strings.TrimSpace(options.BotFilter))
-	if botFilter == "" && !options.ShowKnownBots {
-		botFilter = "no-known"
+	if statusClause != "" {
+		clauses = append(clauses, statusClause)
+		args = append(args, statusArgs...)
 	}
-	switch botFilter {
-	case "", "all":
-	case "known":
-		clauses = append(clauses, knownBotExistsClause(`e.client_ip`))
-	case "possible":
-		clauses = append(clauses, anyBotExistsClause(`e.client_ip`), `NOT `+knownBotExistsClause(`e.client_ip`))
-	case "any":
-		clauses = append(clauses, anyBotExistsClause(`e.client_ip`))
-	case "non-bot":
-		clauses = append(clauses, `NOT `+anyBotExistsClause(`e.client_ip`))
-	case "no-known":
-		clauses = append(clauses, `NOT `+knownBotExistsClause(`e.client_ip`))
-	default:
-		return nil, nil, nil, fmt.Errorf("invalid bot filter %q", options.BotFilter)
+	botFilters := normalizedStringList(options.BotFilters)
+	if len(botFilters) == 0 && !options.ShowKnownBots {
+		botFilters = []string{"no-known"}
+	}
+	if len(botFilters) > 0 {
+		parts := make([]string, 0, len(botFilters))
+		for _, botFilter := range botFilters {
+			normalized := strings.ToLower(strings.TrimSpace(botFilter))
+			switch normalized {
+			case "", "all":
+				parts = nil
+				goto botFiltersDone
+			case "known":
+				parts = append(parts, knownBotExistsClause(`e.client_ip`))
+			case "possible":
+				parts = append(parts, `(`+anyBotExistsClause(`e.client_ip`)+` AND NOT `+knownBotExistsClause(`e.client_ip`)+`)`)
+			case "any":
+				parts = append(parts, anyBotExistsClause(`e.client_ip`))
+			case "non-bot":
+				parts = append(parts, `NOT `+anyBotExistsClause(`e.client_ip`))
+			case "no-known":
+				parts = append(parts, `NOT `+knownBotExistsClause(`e.client_ip`))
+			default:
+				return nil, nil, nil, fmt.Errorf("invalid bot filter %q", botFilter)
+			}
+		}
+	botFiltersDone:
+		if len(parts) > 0 {
+			clauses = append(clauses, `(`+strings.Join(parts, ` OR `)+`)`)
+		}
 	}
 	return joins, clauses, args, nil
 }
