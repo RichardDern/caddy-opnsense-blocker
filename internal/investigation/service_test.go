@@ -199,6 +199,57 @@ func TestParsePublishedNetworksSupportsCommentedGeofeed(t *testing.T) {
 	}
 }
 
+func TestInvestigateRecognizesMetaExternalAgentViaPublishedRanges(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/geofeed" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(strings.Join([]string{
+			"# Publication date: Thu Mar 12 2026",
+			"31.13.78.0/24,NZ,NZ-AUK,Auckland,",
+			"",
+		}, "\n")))
+	}))
+	defer server.Close()
+
+	svc := newService(
+		config.InvestigationConfig{Enabled: true, Timeout: config.Duration{Duration: time.Second}, UserAgent: "test-agent", SpamhausEnabled: true},
+		server.Client(),
+		&fakeResolver{},
+		log.New(testWriter{t}, "", 0),
+		[]botProvider{{
+			ID:           "facebook_official",
+			Name:         "Meta crawler",
+			Icon:         "🤖",
+			SourceFormat: "geofeed_csv",
+			CacheTTL:     time.Hour,
+			IPRangeURLs:  []string{server.URL + "/geofeed"},
+			UserAgentPrefixes: []string{
+				"facebookexternalhit",
+				"meta-webindexer",
+				"meta-externalads",
+				"meta-externalagent",
+				"meta-externalfetcher",
+			},
+		}},
+		map[string]string{},
+	)
+
+	investigation, err := svc.Investigate(context.Background(), "31.13.78.21", []string{"meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)"})
+	if err != nil {
+		t.Fatalf("investigate ip: %v", err)
+	}
+	if investigation.Bot == nil || investigation.Bot.Name != "Meta crawler" || !investigation.Bot.Verified {
+		t.Fatalf("expected verified Meta match, got %+v", investigation.Bot)
+	}
+	if investigation.Bot.Method != "user_agent+published_ranges" {
+		t.Fatalf("expected combined published range verification, got %+v", investigation.Bot)
+	}
+}
+
 func TestInvestigateRecognizesOpenAIBotViaEmbeddedUserAgentToken(t *testing.T) {
 	t.Parallel()
 
