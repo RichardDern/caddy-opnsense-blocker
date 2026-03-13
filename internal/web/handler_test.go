@@ -211,8 +211,8 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(queryLogBody, `id="requests-table"`) {
 		t.Fatalf("requests log page should render the tabulator mount point")
 	}
-	if !strings.Contains(queryLogBody, `new EventSource('/api/events/stream')`) || !strings.Contains(queryLogBody, `function handleLiveMessage(payload)`) {
-		t.Fatalf("requests log page should use SSE live updates")
+	if !strings.Contains(queryLogBody, `function applySnapshot(payload)`) || !strings.Contains(queryLogBody, `new EventSource(buildStreamURL({ once: false }))`) || !strings.Contains(queryLogBody, `function requestSnapshotOnce()`) {
+		t.Fatalf("requests log page should use snapshot-based SSE live updates")
 	}
 	if !strings.Contains(queryLogBody, `function patchRemoteReloadBehavior()`) || !strings.Contains(queryLogBody, `return this.table.replaceData();`) {
 		t.Fatalf("requests log page should patch remote tabulator reloads to preserve position")
@@ -311,7 +311,7 @@ func TestHandlerStreamsEventsOverSSE(t *testing.T) {
 	server := httptest.NewServer(NewHandler(app))
 	defer server.Close()
 
-	request, err := http.NewRequest(http.MethodGet, server.URL+"/api/events/stream", nil)
+	request, err := http.NewRequest(http.MethodGet, server.URL+"/api/events/stream?once=true", nil)
 	if err != nil {
 		t.Fatalf("build stream request: %v", err)
 	}
@@ -325,8 +325,6 @@ func TestHandlerStreamsEventsOverSSE(t *testing.T) {
 		t.Fatalf("unexpected content type: %q", contentType)
 	}
 
-	app.stream <- model.Event{ID: 42, ClientIP: "203.0.113.42", SourceName: "main"}
-
 	reader := bufio.NewReader(response.Body)
 	seenEvent := false
 	seenPayload := false
@@ -337,12 +335,12 @@ func TestHandlerStreamsEventsOverSSE(t *testing.T) {
 			t.Fatalf("read stream: %v", readErr)
 		}
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "event: request" {
+		if trimmed == "event: snapshot" {
 			seenEvent = true
 			continue
 		}
 		if strings.HasPrefix(trimmed, "data: ") {
-			seenPayload = strings.Contains(trimmed, `"id":42`) && strings.Contains(trimmed, `"client_ip":"203.0.113.42"`)
+			seenPayload = strings.Contains(trimmed, `"items"`) && strings.Contains(trimmed, `"last_page"`) && strings.Contains(trimmed, `"total_items"`)
 			if seenPayload {
 				break
 			}

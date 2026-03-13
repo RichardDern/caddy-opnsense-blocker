@@ -157,6 +157,78 @@ func sanitizeBackURL(raw string, r *http.Request) (string, bool) {
 	return requestURI, true
 }
 
+type eventPageRequest struct {
+	Hours   int
+	Limit   int
+	Page    int
+	Options model.EventListOptions
+}
+
+func parseEventPageRequest(r *http.Request) eventPageRequest {
+	limit := queryLimit(r, 100)
+	hours := queryInt(r, "hours", 24)
+	if hours <= 0 {
+		hours = 24
+	}
+	page := queryInt(r, "page", 1)
+	if page <= 0 {
+		page = 1
+	}
+	stateFilters := queryList(r, "state")
+	if len(stateFilters) == 0 && queryBool(r, "review_only", false) {
+		stateFilters = []string{string(model.IPStateReview)}
+	}
+	return eventPageRequest{
+		Hours: hours,
+		Limit: limit,
+		Page:  page,
+		Options: model.EventListOptions{
+			ShowKnownBots: queryBool(r, "show_known_bots", true),
+			ShowAllowed:   queryBool(r, "show_allowed", true),
+			ReviewOnly:    queryBool(r, "review_only", false),
+			Offset:        (page - 1) * limit,
+			Sources:       queryList(r, "source"),
+			Methods:       queryList(r, "method"),
+			UserAgents:    queryList(r, "user_agent"),
+			StatusFilters: queryList(r, "status"),
+			States:        stateFilters,
+			BotFilters:    queryList(r, "bot_filter"),
+			SortBy:        strings.TrimSpace(r.URL.Query().Get("sort_by")),
+			SortDesc:      !strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("sort_dir")), "asc"),
+		},
+	}
+}
+
+func (h *handler) loadEventPage(ctx context.Context, request eventPageRequest) (model.EventPage, error) {
+	since := time.Now().UTC().Add(-time.Duration(request.Hours) * time.Hour)
+	events, err := h.app.ListEvents(ctx, since, request.Limit+1, request.Options)
+	if err != nil {
+		return model.EventPage{}, err
+	}
+	totalItems, err := h.app.CountEvents(ctx, since, request.Options)
+	if err != nil {
+		return model.EventPage{}, err
+	}
+	hasNext := len(events) > request.Limit
+	if hasNext {
+		events = events[:request.Limit]
+	}
+	lastPage := 1
+	if totalItems > 0 {
+		lastPage = int((totalItems + int64(request.Limit) - 1) / int64(request.Limit))
+	}
+	return model.EventPage{
+		Items:      events,
+		Data:       events,
+		Page:       request.Page,
+		Limit:      request.Limit,
+		HasPrev:    request.Page > 1,
+		HasNext:    hasNext,
+		LastPage:   lastPage,
+		TotalItems: totalItems,
+	}, nil
+}
+
 func (h *handler) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w)
@@ -190,62 +262,12 @@ func (h *handler) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w)
 		return
 	}
-	limit := queryLimit(r, 100)
-	hours := queryInt(r, "hours", 24)
-	if hours <= 0 {
-		hours = 24
-	}
-	page := queryInt(r, "page", 1)
-	if page <= 0 {
-		page = 1
-	}
-	stateFilters := queryList(r, "state")
-	if len(stateFilters) == 0 && queryBool(r, "review_only", false) {
-		stateFilters = []string{string(model.IPStateReview)}
-	}
-	since := time.Now().UTC().Add(-time.Duration(hours) * time.Hour)
-	options := model.EventListOptions{
-		ShowKnownBots: queryBool(r, "show_known_bots", true),
-		ShowAllowed:   queryBool(r, "show_allowed", true),
-		ReviewOnly:    queryBool(r, "review_only", false),
-		Offset:        (page - 1) * limit,
-		Sources:       queryList(r, "source"),
-		Methods:       queryList(r, "method"),
-		UserAgents:    queryList(r, "user_agent"),
-		StatusFilters: queryList(r, "status"),
-		States:        stateFilters,
-		BotFilters:    queryList(r, "bot_filter"),
-		SortBy:        strings.TrimSpace(r.URL.Query().Get("sort_by")),
-		SortDesc:      !strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("sort_dir")), "asc"),
-	}
-	events, err := h.app.ListEvents(r.Context(), since, limit+1, options)
+	page, err := h.loadEventPage(r.Context(), parseEventPageRequest(r))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	totalItems, err := h.app.CountEvents(r.Context(), since, options)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	hasNext := len(events) > limit
-	if hasNext {
-		events = events[:limit]
-	}
-	lastPage := 1
-	if totalItems > 0 {
-		lastPage = int((totalItems + int64(limit) - 1) / int64(limit))
-	}
-	writeJSON(w, http.StatusOK, model.EventPage{
-		Items:      events,
-		Data:       events,
-		Page:       page,
-		Limit:      limit,
-		HasPrev:    page > 1,
-		HasNext:    hasNext,
-		LastPage:   lastPage,
-		TotalItems: totalItems,
-	})
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (h *handler) handleAPIEventStream(w http.ResponseWriter, r *http.Request) {
@@ -269,6 +291,8 @@ func (h *handler) handleAPIEventStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
+	request := parseEventPageRequest(r)
+	once := queryBool(r, "once", false)
 	updates := h.app.SubscribeEvents(r.Context())
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
@@ -278,15 +302,31 @@ func (h *handler) handleAPIEventStream(w http.ResponseWriter, r *http.Request) {
 	}
 	flusher.Flush()
 
+	writeSnapshot := func() error {
+		page, err := h.loadEventPage(r.Context(), request)
+		if err != nil {
+			return err
+		}
+		return writeSSEJSON(w, "snapshot", strconv.FormatInt(time.Now().UnixNano(), 10), page)
+	}
+
+	if err := writeSnapshot(); err != nil {
+		return
+	}
+	flusher.Flush()
+	if once {
+		return
+	}
+
 	for {
 		select {
 		case <-r.Context().Done():
 			return
-		case event, ok := <-updates:
+		case _, ok := <-updates:
 			if !ok {
 				return
 			}
-			if err := writeSSEJSON(w, "request", strconv.FormatInt(event.ID, 10), event); err != nil {
+			if err := writeSnapshot(); err != nil {
 				return
 			}
 			flusher.Flush()
@@ -1451,8 +1491,9 @@ const queryLogHTML = `<!doctype html>
     let visibleColumns = loadColumnPreferences();
     let table = null;
     let liveSource = null;
-    let livePendingCount = 0;
     let tableStatusMessage = '';
+    let snapshotReloading = false;
+    let streamSyncPending = false;
 
     function loadBooleanPreference(key, fallback) {
       try {
@@ -1850,16 +1891,6 @@ const queryLogHTML = `<!doctype html>
         node.textContent = 'Live updates are not supported in this browser.';
         return;
       }
-      if (livePendingCount > 0) {
-        node.textContent = livePendingCount === 1
-          ? '1 new matching request is waiting. Press Refresh now to load it.'
-          : String(livePendingCount) + ' new matching requests are waiting. Press Refresh now to load them.';
-        return;
-      }
-      if (!canStreamLiveRows()) {
-        node.textContent = 'Live updates stay smooth on page 1 sorted by Time ↓.';
-        return;
-      }
       node.textContent = '';
     }
 
@@ -1932,74 +1963,6 @@ const queryLogHTML = `<!doctype html>
       });
     }
 
-    function matchesLiveEvent(item) {
-      if (!item || typeof item !== 'object') {
-        return false;
-      }
-      if (sourceFilters.length > 0 && !sourceFilters.includes(String(item.source_name || ''))) {
-        return false;
-      }
-      if (!matchesMethodFilter(item.method)) {
-        return false;
-      }
-      if (!matchesStatusFilter(item.status)) {
-        return false;
-      }
-      if (!matchesUserAgentFilter(item.user_agent)) {
-        return false;
-      }
-      if (stateFilters.length > 0 && !stateFilters.includes(String(item.current_state || ''))) {
-        return false;
-      }
-      if (!matchesBotFilter(item)) {
-        return false;
-      }
-      if (item.occurred_at) {
-        const occurredAt = new Date(item.occurred_at);
-        if (!Number.isNaN(occurredAt.getTime())) {
-          const lowerBound = Date.now() - (recentHours * 60 * 60 * 1000);
-          if (occurredAt.getTime() < lowerBound) {
-            return false;
-          }
-        }
-      }
-      return true;
-    }
-
-    function canStreamLiveRows() {
-      if (!table) {
-        return false;
-      }
-      const sort = currentSort();
-      return Number(table.getPage() || 1) === 1 && String(sort.field || 'time') === 'time' && String(sort.dir || 'desc') === 'desc';
-    }
-
-    async function mergeLiveEvent(item) {
-      if (!table) {
-        return;
-      }
-      const currentItems = Array.isArray(table.getData()) ? table.getData() : [];
-      const maxItems = Math.max(Number(pageSize) || 25, 1);
-      const merged = [item];
-      for (const currentItem of currentItems) {
-        if (Number(currentItem.id) === Number(item.id)) {
-          continue;
-        }
-        if (String(currentItem.client_ip || '') === String(item.client_ip || '')) {
-          merged.push({
-            ...currentItem,
-            current_state: item.current_state,
-            manual_override: item.manual_override,
-            actions: item.actions || currentItem.actions,
-          });
-          continue;
-        }
-        merged.push(currentItem);
-      }
-      await table.replaceData(merged.slice(0, maxItems));
-      relayoutTable();
-    }
-
     function disconnectLiveStream() {
       if (liveSource) {
         liveSource.close();
@@ -2007,44 +1970,30 @@ const queryLogHTML = `<!doctype html>
       }
     }
 
-    function handleLiveMessage(payload) {
-      if (!matchesLiveEvent(payload)) {
+    async function applySnapshot(payload) {
+      if (!table || !payload || typeof payload !== 'object') {
         return;
       }
-      if (!canStreamLiveRows()) {
-        livePendingCount += 1;
-        renderTableStatus();
-        return;
-      }
-      livePendingCount = 0;
-      mergeLiveEvent(payload).catch(function(error) {
-        setTableStatus(String(error || 'Unable to update requests.'));
-      });
-    }
-
-    function restartLiveStream() {
-      disconnectLiveStream();
-      renderTableStatus();
-      if (!autoRefresh || typeof EventSource === 'undefined') {
-        return;
-      }
-      liveSource = new EventSource('/api/events/stream');
-      liveSource.addEventListener('request', function(message) {
-        try {
-          handleLiveMessage(JSON.parse(message.data));
-        } catch (error) {
-          setTableStatus('Unable to decode live updates.');
+      snapshotReloading = true;
+      try {
+        const pageModule = table.modules && table.modules.page ? table.modules.page : null;
+        if (pageModule) {
+          pageModule.page = Number(payload.page || pageModule.page || 1);
+          pageModule.size = Number(payload.limit || pageModule.size || Number(pageSize) || 25);
+          pageModule.max = Math.max(Number(payload.last_page || 1), 1);
+          pageModule.remoteRowCountEstimate = Math.max(Number(payload.total_items || 0), 0);
         }
-      });
-      liveSource.onopen = function() {
-        setTableStatus('');
-      };
-      liveSource.onerror = function() {
-        renderTableStatus();
-      };
+        await table.replaceData(Array.isArray(payload.items) ? payload.items : []);
+        if (pageModule) {
+          pageModule.trackChanges();
+        }
+        relayoutTable();
+      } finally {
+        snapshotReloading = false;
+      }
     }
 
-    function buildAjaxURL(url, config, params) {
+    function buildEventsURL(url, params, options) {
       const query = new URLSearchParams();
       query.set('hours', String(recentHours));
       query.set('page', String(params.page || 1));
@@ -2064,11 +2013,85 @@ const queryLogHTML = `<!doctype html>
         query.set('sort_by', sort.field || 'time');
         query.set('sort_dir', sort.dir || 'desc');
       }
+      if (options && options.once) {
+        query.set('once', 'true');
+      }
       return url + '?' + query.toString();
     }
 
+    function buildStreamURL(options) {
+      return buildEventsURL('/api/events/stream', { page: table ? Number(table.getPage() || 1) : 1 }, options || {});
+    }
+
+    function restartLiveStream() {
+      disconnectLiveStream();
+      renderTableStatus();
+      if (!autoRefresh || typeof EventSource === 'undefined') {
+        return;
+      }
+      liveSource = new EventSource(buildStreamURL({ once: false }));
+      liveSource.addEventListener('snapshot', function(message) {
+        try {
+          applySnapshot(JSON.parse(message.data)).then(function() {
+            setTableStatus('');
+          }).catch(function(error) {
+            setTableStatus(String(error || 'Unable to apply live snapshot.'));
+          });
+        } catch (error) {
+          setTableStatus('Unable to decode live updates.');
+        }
+      });
+      liveSource.onopen = function() {
+        setTableStatus('');
+      };
+      liveSource.onerror = function() {
+        renderTableStatus();
+      };
+    }
+
+    function requestSnapshotOnce() {
+      if (typeof EventSource === 'undefined') {
+        return Promise.reject(new Error('Live updates are not supported in this browser.'));
+      }
+      return new Promise(function(resolve, reject) {
+        const snapshotSource = new EventSource(buildStreamURL({ once: true }));
+        let settled = false;
+
+        function cleanup() {
+          snapshotSource.close();
+        }
+
+        snapshotSource.addEventListener('snapshot', function(message) {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          Promise.resolve()
+            .then(function() { return applySnapshot(JSON.parse(message.data)); })
+            .then(function() {
+              cleanup();
+              setTableStatus('');
+              resolve();
+            })
+            .catch(function(error) {
+              cleanup();
+              reject(error);
+            });
+        });
+
+        snapshotSource.onerror = function() {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          cleanup();
+          reject(new Error('Unable to load a fresh snapshot.'));
+        };
+      });
+    }
+
     async function ajaxRequest(url, config, params) {
-      const response = await fetch(buildAjaxURL(url, config, params), {
+      const response = await fetch(buildEventsURL(url, params, {}), {
         method: 'GET',
         headers: { 'Accept': 'application/json' },
       });
@@ -2086,7 +2109,6 @@ const queryLogHTML = `<!doctype html>
       autoRefresh = document.getElementById('auto-refresh-toggle').checked;
       saveControls();
       updateControlsSummary();
-      livePendingCount = 0;
       setTableStatus('');
       restartLiveStream();
     }
@@ -2095,10 +2117,14 @@ const queryLogHTML = `<!doctype html>
       if (!table) {
         return;
       }
-      livePendingCount = 0;
       setTableStatus('');
-      const currentPage = Number(table.getPage() || 1);
-      table.setPage(currentPage);
+      if (autoRefresh) {
+        restartLiveStream();
+        return;
+      }
+      requestSnapshotOnce().catch(function(error) {
+        setTableStatus(String(error || 'Unable to load a fresh snapshot.'));
+      });
     }
 
     function applyFilters(event) {
@@ -2111,8 +2137,8 @@ const queryLogHTML = `<!doctype html>
       if (!table) {
         return;
       }
-      livePendingCount = 0;
       setTableStatus('');
+      streamSyncPending = true;
       table.setPageSize(Number(pageSize));
       applyColumnPreferences();
       table.setPage(1);
@@ -2139,11 +2165,11 @@ const queryLogHTML = `<!doctype html>
       saveStringPreference('cob.requests.sortDirTabulator', 'desc');
       saveControls();
       applyControls();
-      livePendingCount = 0;
       setTableStatus('');
       if (!table) {
         return;
       }
+      streamSyncPending = true;
       table.clearSort();
       table.setSort([{ column: 'time', dir: 'desc' }]);
       table.setPageSize(25);
@@ -2166,28 +2192,14 @@ const queryLogHTML = `<!doctype html>
         window.alert(payload.error || response.statusText || 'Request failed');
         return;
       }
-      if (table && payload && payload.state && payload.actions) {
-        const state = String(payload.state.state || 'observed');
-        const manualOverride = String(payload.state.manual_override || 'none');
-        const stateReason = String(payload.state.state_reason || '');
-        const updates = (Array.isArray(table.getData()) ? table.getData() : [])
-          .filter(function(item) { return String(item.client_ip || '') === String(ip); })
-          .map(function(item) {
-            return {
-              ...item,
-              current_state: state,
-              manual_override: manualOverride,
-              decision_reason: stateReason || item.decision_reason,
-              actions: payload.actions,
-            };
-          });
-        if (updates.length > 0) {
-          await table.updateData(updates);
-          relayoutTable();
-          return;
-        }
+      setTableStatus('');
+      if (autoRefresh) {
+        restartLiveStream();
+        return;
       }
-      refreshNow();
+      requestSnapshotOnce().catch(function(error) {
+        setTableStatus(String(error || 'Unable to load a fresh snapshot.'));
+      });
     }
 
     function timeFormatter(cell) {
@@ -2308,7 +2320,7 @@ const queryLogHTML = `<!doctype html>
       table.on('tableBuilt', function() {
         applyColumnPreferences();
         updateControlsSummary();
-        restartLiveStream();
+        streamSyncPending = true;
       });
 
       table.on('sortChanged', function(sorters) {
@@ -2319,13 +2331,33 @@ const queryLogHTML = `<!doctype html>
           saveStringPreference('cob.requests.sortField', 'time');
           saveStringPreference('cob.requests.sortDirTabulator', 'desc');
         }
+        streamSyncPending = true;
+        setTableStatus('');
         updateControlsSummary();
-        renderTableStatus();
       });
 
       table.on('pageLoaded', function() {
-        livePendingCount = 0;
+        if (snapshotReloading) {
+          return;
+        }
         setTableStatus('');
+      });
+
+      table.on('dataLoaded', function() {
+        if (snapshotReloading) {
+          return;
+        }
+        if (streamSyncPending || autoRefresh) {
+          streamSyncPending = false;
+          restartLiveStream();
+        }
+      });
+
+      table.on('dataProcessed', function() {
+        if (snapshotReloading) {
+          return;
+        }
+        relayoutTable();
       });
 
       table.on('columnVisibilityChanged', function() {
