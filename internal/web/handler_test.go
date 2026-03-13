@@ -59,7 +59,7 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	}
 
 	recorder = httptest.NewRecorder()
-	request = httptest.NewRequest(http.MethodGet, "/api/events?hours=24&limit=250&page=2&source=main&source=gitea&method=GET&method=POST&status=4xx&status=403&state=review&state=blocked&bot_filter=known&bot_filter=possible&sort_by=status&sort_dir=asc", nil)
+	request = httptest.NewRequest(http.MethodGet, "/api/events?hours=24&limit=250&page=2&source=main&source=gitea&method=GET&method=POST&user_agent=present&user_agent=missing&status=4xx&status=403&state=review&state=blocked&bot_filter=known&bot_filter=possible&sort_by=user_agent&sort_dir=asc", nil)
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("unexpected filtered events status: %d", recorder.Code)
@@ -77,10 +77,11 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if app.lastEventOptions.Offset != 250 ||
 		!reflect.DeepEqual(app.lastEventOptions.Sources, []string{"main", "gitea"}) ||
 		!reflect.DeepEqual(app.lastEventOptions.Methods, []string{"GET", "POST"}) ||
+		!reflect.DeepEqual(app.lastEventOptions.UserAgents, []string{"present", "missing"}) ||
 		!reflect.DeepEqual(app.lastEventOptions.StatusFilters, []string{"4xx", "403"}) ||
 		!reflect.DeepEqual(app.lastEventOptions.States, []string{string(model.IPStateReview), string(model.IPStateBlocked)}) ||
 		!reflect.DeepEqual(app.lastEventOptions.BotFilters, []string{"known", "possible"}) ||
-		app.lastEventOptions.SortBy != "status" ||
+		app.lastEventOptions.SortBy != "user_agent" ||
 		app.lastEventOptions.SortDesc ||
 		app.lastEventOptions.ReviewOnly {
 		t.Fatalf("event filter options were not forwarded correctly: %+v", app.lastEventOptions)
@@ -192,14 +193,20 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(queryLogBody, `<select id="state-filter" multiple`) || !strings.Contains(queryLogBody, `<select id="bot-filter" multiple`) {
 		t.Fatalf("requests log page should expose multi-select state and bot filters")
 	}
+	if !strings.Contains(queryLogBody, `<select id="user-agent-filter" multiple`) || !strings.Contains(queryLogBody, `<option value="present">Present</option>`) {
+		t.Fatalf("requests log page should expose a multi-select user-agent presence filter")
+	}
 	if !strings.Contains(queryLogBody, "Rows per page") {
 		t.Fatalf("requests log page should expose pagination settings")
 	}
 	if !strings.Contains(queryLogBody, `<option value="25">25</option>`) {
 		t.Fatalf("requests log page should expose the 25 rows per page option")
 	}
-	if !strings.Contains(queryLogBody, `id="column-source"`) || !strings.Contains(queryLogBody, `id="column-reason"`) {
+	if !strings.Contains(queryLogBody, `id="column-source"`) || !strings.Contains(queryLogBody, `id="column-reason"`) || !strings.Contains(queryLogBody, `id="column-user_agent"`) {
 		t.Fatalf("requests log page should expose column visibility controls")
+	}
+	if strings.Contains(queryLogBody, `id="controls-summary"`) {
+		t.Fatalf("requests log page should no longer expose the active filters summary line")
 	}
 	if !strings.Contains(queryLogBody, `id="requests-table"`) {
 		t.Fatalf("requests log page should render the tabulator mount point")

@@ -81,6 +81,10 @@ Query parameters:
   - repeat the parameter to OR multiple methods together
   - exact HTTP method match, case-insensitive
   - use `OTHER` to match methods outside the common set (`GET`, `POST`, `HEAD`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`)
+- `user_agent`
+  - optional
+  - repeat the parameter to OR multiple User-Agent presence selectors together
+  - accepted values: `present`, `missing`
 - `status`
   - optional
   - repeat the parameter to OR multiple status selectors together
@@ -98,7 +102,7 @@ Query parameters:
 - `sort_by`
   - optional
   - default: `time`
-  - accepted values: `time`, `ip`, `method`, `source`, `request`, `status`, `state`, `reason`
+  - accepted values: `time`, `ip`, `method`, `source`, `request`, `user_agent`, `status`, `state`, `reason`
 - `sort_dir`
   - optional
   - default: `desc`

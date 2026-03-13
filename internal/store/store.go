@@ -342,6 +342,8 @@ func eventOrderClause(options model.EventListOptions) string {
 		return fmt.Sprintf(`e.client_ip %s, e.occurred_at %s, e.id %s`, direction, tieDirection, tieDirection)
 	case "method":
 		return fmt.Sprintf(`UPPER(e.method) %s, e.occurred_at %s, e.id %s`, direction, tieDirection, tieDirection)
+	case "user_agent":
+		return fmt.Sprintf(`LOWER(e.user_agent) %s, e.occurred_at %s, e.id %s`, direction, tieDirection, tieDirection)
 	case "request", "uri":
 		return fmt.Sprintf(`e.uri %s, e.host %s, e.occurred_at %s, e.id %s`, direction, direction, tieDirection, tieDirection)
 	case "status":
@@ -430,6 +432,36 @@ func eventFilterQueryParts(options model.EventListOptions) (joins []string, clau
 		if len(parts) > 0 {
 			clauses = append(clauses, `(`+strings.Join(parts, ` OR `)+`)`)
 			args = append(args, methodArgs...)
+		}
+	}
+	userAgentFilters := normalizedStringList(options.UserAgents)
+	if len(userAgentFilters) > 0 {
+		includePresent := false
+		includeMissing := false
+		for _, filter := range userAgentFilters {
+			switch strings.ToLower(strings.TrimSpace(filter)) {
+			case "", "all":
+				includePresent = true
+				includeMissing = true
+			case "present":
+				includePresent = true
+			case "missing":
+				includeMissing = true
+			default:
+				return nil, nil, nil, fmt.Errorf("invalid user agent filter %q", filter)
+			}
+		}
+		parts := make([]string, 0, 2)
+		if includePresent {
+			parts = append(parts, `TRIM(COALESCE(e.user_agent, '')) <> ''`)
+		}
+		if includeMissing {
+			parts = append(parts, `TRIM(COALESCE(e.user_agent, '')) = ''`)
+		}
+		if len(parts) == 1 {
+			clauses = append(clauses, parts[0])
+		} else if len(parts) > 1 {
+			clauses = append(clauses, `(`+strings.Join(parts, ` OR `)+`)`)
 		}
 	}
 	statusClause, statusArgs, statusErr := parseStatusFilters(options.StatusFilters)

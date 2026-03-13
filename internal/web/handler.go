@@ -168,6 +168,7 @@ func (h *handler) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 		Offset:        (page - 1) * limit,
 		Sources:       queryList(r, "source"),
 		Methods:       queryList(r, "method"),
+		UserAgents:    queryList(r, "user_agent"),
 		StatusFilters: queryList(r, "status"),
 		States:        stateFilters,
 		BotFilters:    queryList(r, "bot_filter"),
@@ -1173,7 +1174,7 @@ const queryLogHTML = `<!doctype html>
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
     .ip-cell { display: flex; align-items: center; gap: .45rem; min-width: 0; max-width: 100%; }
     .ip-link { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .request-text, .reason-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .request-text, .reason-text, .ua-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .bot-chip { display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; border-radius: 999px; border: 1px solid #334155; background: #0f172a; color: #e2e8f0; font-size: .72rem; font-weight: 700; cursor: help; flex: 0 0 auto; }
     .bot-chip.verified { border-color: #2563eb; }
     .bot-chip.hint { border-style: dashed; }
@@ -1213,6 +1214,7 @@ const queryLogHTML = `<!doctype html>
     .tabulator .tabulator-header .tabulator-col { background: #0f172a; border-right: 1px solid #1e293b; }
     .tabulator .tabulator-header .tabulator-col.tabulator-sortable:hover { background: #111827; }
     .tabulator .tabulator-header .tabulator-col .tabulator-col-content { padding: .75rem .65rem; }
+    .tabulator .tabulator-header .tabulator-col .tabulator-col-title { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
     .tabulator .tabulator-row { background: #111827; border-bottom: 1px solid #1e293b; }
     .tabulator .tabulator-row:nth-child(even) { background: rgba(15, 23, 42, .55); }
     .tabulator .tabulator-tableholder .tabulator-row:hover { background: rgba(30, 41, 59, .82) !important; }
@@ -1329,6 +1331,14 @@ const queryLogHTML = `<!doctype html>
             <div class="field-hint">Leave empty for all traffic.</div>
           </div>
           <div class="field">
+            <label for="user-agent-filter">User-Agent</label>
+            <select id="user-agent-filter" multiple size="3">
+              <option value="present">Present</option>
+              <option value="missing">Missing</option>
+            </select>
+            <div class="field-hint">Filter requests by User-Agent presence.</div>
+          </div>
+          <div class="field">
             <label for="page-size">Rows per page</label>
             <select id="page-size">
               <option value="25">25</option>
@@ -1346,6 +1356,7 @@ const queryLogHTML = `<!doctype html>
             <div class="columns-grid">
               <label class="column-chip"><input id="column-method" type="checkbox" onchange="applyColumnChanges()">Method</label>
               <label class="column-chip"><input id="column-source" type="checkbox" onchange="applyColumnChanges()">Source</label>
+              <label class="column-chip"><input id="column-user_agent" type="checkbox" onchange="applyColumnChanges()">User-Agent</label>
               <label class="column-chip"><input id="column-status" type="checkbox" onchange="applyColumnChanges()">Status</label>
               <label class="column-chip"><input id="column-state" type="checkbox" onchange="applyColumnChanges()">State</label>
               <label class="column-chip"><input id="column-reason" type="checkbox" onchange="applyColumnChanges()">Reason</label>
@@ -1357,7 +1368,6 @@ const queryLogHTML = `<!doctype html>
           <button type="button" onclick="applyFilters()">Apply</button>
           <button type="button" class="secondary" onclick="resetControls()">Reset</button>
           <div class="spacer"></div>
-          <div class="muted" id="controls-summary">No active filters.</div>
         </div>
       </div>
     </details>
@@ -1380,9 +1390,10 @@ const queryLogHTML = `<!doctype html>
   <script src="/assets/tabulator/tabulator.min.js"></script>
   <script>
     const recentHours = 24;
-    const defaultVisibleColumns = { method: true, source: true, status: true, state: true, reason: true, actions: true };
+    const defaultVisibleColumns = { method: true, source: true, user_agent: false, status: true, state: true, reason: true, actions: true };
     let sourceFilters = loadArrayPreference('cob.requests.source', []);
     let methodFilters = loadArrayPreference('cob.requests.method', []);
+    let userAgentFilters = loadArrayPreference('cob.requests.userAgent', []).filter(function(value) { return value !== 'all'; });
     let statusFilters = loadArrayPreference('cob.requests.status', []);
     let stateFilters = loadArrayPreference('cob.requests.state', []).filter(function(value) { return value !== 'all'; });
     let botFilters = loadArrayPreference('cob.requests.botFilter', []).filter(function(value) { return value !== 'all'; });
@@ -1655,6 +1666,7 @@ const queryLogHTML = `<!doctype html>
     function applyControls() {
       applySelectValues('source-filter', sourceFilters);
       applySelectValues('method-filter', methodFilters);
+      applySelectValues('user-agent-filter', userAgentFilters);
       applySelectValues('status-filter', statusFilters);
       applySelectValues('state-filter', stateFilters);
       applySelectValues('bot-filter', botFilters);
@@ -1677,6 +1689,7 @@ const queryLogHTML = `<!doctype html>
     function readControls() {
       sourceFilters = selectValues('source-filter');
       methodFilters = selectValues('method-filter');
+      userAgentFilters = selectValues('user-agent-filter');
       statusFilters = selectValues('status-filter');
       stateFilters = selectValues('state-filter');
       botFilters = selectValues('bot-filter');
@@ -1688,6 +1701,7 @@ const queryLogHTML = `<!doctype html>
     function saveControls() {
       saveArrayPreference('cob.requests.source', sourceFilters);
       saveArrayPreference('cob.requests.method', methodFilters);
+      saveArrayPreference('cob.requests.userAgent', userAgentFilters);
       saveArrayPreference('cob.requests.status', statusFilters);
       saveArrayPreference('cob.requests.state', stateFilters);
       saveArrayPreference('cob.requests.botFilter', botFilters);
@@ -1698,11 +1712,17 @@ const queryLogHTML = `<!doctype html>
     }
 
     function updateControlsSummary() {
+      const node = document.getElementById('controls-summary');
+      if (!node) {
+        return;
+      }
       const parts = [];
       const sourceSummary = formatSelectionSummary('source', sourceFilters);
       if (sourceSummary) { parts.push(sourceSummary); }
       const methodSummary = formatSelectionSummary('method', methodFilters, function(value) { return String(value).toUpperCase(); });
       if (methodSummary) { parts.push(methodSummary); }
+      const userAgentSummary = formatSelectionSummary('user-agent', userAgentFilters);
+      if (userAgentSummary) { parts.push(userAgentSummary); }
       const statusSummary = formatSelectionSummary('status', statusFilters);
       if (statusSummary) { parts.push(statusSummary); }
       const stateSummary = formatSelectionSummary('state', stateFilters);
@@ -1715,7 +1735,7 @@ const queryLogHTML = `<!doctype html>
       if (sort.field) { parts.push('sort=' + sort.field + ' ' + sort.dir); }
       parts.push('page size=' + pageSize);
       if (autoRefresh) { parts.push('live updates'); }
-      document.getElementById('controls-summary').textContent = parts.length ? parts.join(' · ') : 'No active filters.';
+      node.textContent = parts.length ? parts.join(' · ') : 'No active filters.';
     }
 
     function relayoutTable() {
@@ -1820,6 +1840,23 @@ const queryLogHTML = `<!doctype html>
       });
     }
 
+    function matchesUserAgentFilter(userAgentValue) {
+      if (userAgentFilters.length === 0) {
+        return true;
+      }
+      const hasUserAgent = String(userAgentValue || '').trim() !== '';
+      return userAgentFilters.some(function(filter) {
+        switch (String(filter || '').toLowerCase()) {
+          case 'present':
+            return hasUserAgent;
+          case 'missing':
+            return !hasUserAgent;
+          default:
+            return true;
+        }
+      });
+    }
+
     function matchesBotFilter(item) {
       if (botFilters.length === 0) {
         return true;
@@ -1853,6 +1890,9 @@ const queryLogHTML = `<!doctype html>
         return false;
       }
       if (!matchesStatusFilter(item.status)) {
+        return false;
+      }
+      if (!matchesUserAgentFilter(item.user_agent)) {
         return false;
       }
       if (stateFilters.length > 0 && !stateFilters.includes(String(item.current_state || ''))) {
@@ -1958,6 +1998,7 @@ const queryLogHTML = `<!doctype html>
       query.set('limit', String(pageSize));
       sourceFilters.forEach(function(value) { query.append('source', value); });
       methodFilters.forEach(function(value) { query.append('method', value); });
+      userAgentFilters.forEach(function(value) { query.append('user_agent', value); });
       statusFilters.forEach(function(value) { query.append('status', value); });
       stateFilters.forEach(function(value) { query.append('state', value); });
       botFilters.forEach(function(value) { query.append('bot_filter', value); });
@@ -2034,6 +2075,7 @@ const queryLogHTML = `<!doctype html>
     function resetControls() {
       sourceFilters = [];
       methodFilters = [];
+      userAgentFilters = [];
       statusFilters = [];
       stateFilters = [];
       botFilters = [];
@@ -2115,6 +2157,11 @@ const queryLogHTML = `<!doctype html>
       return '<span class="request-text mono" title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</span>';
     }
 
+    function userAgentFormatter(cell) {
+      const value = String(cell.getRow().getData().user_agent || '').trim() || '—';
+      return '<span class="ua-text" title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</span>';
+    }
+
     function statusFormatter(cell) {
       const value = Number(cell.getRow().getData().status || 0);
       return '<span class="status-code ' + escapeHtml(statusCodeClass(value)) + '">' + escapeHtml(String(value || 0)) + '</span>';
@@ -2161,12 +2208,13 @@ const queryLogHTML = `<!doctype html>
           dir: loadStringPreference('cob.requests.sortDirTabulator', 'desc'),
         }],
         columns: [
-          { title: 'Time', field: 'time', headerSort: true, formatter: timeFormatter, width: 184, minWidth: 164, responsive: 0 },
-          { title: 'IP', field: 'ip', headerSort: true, formatter: ipFormatter, width: 320, minWidth: 280, responsive: 0 },
+          { title: 'Time', field: 'time', headerSort: true, formatter: timeFormatter, width: 196, minWidth: 196, responsive: 0 },
+          { title: 'IP', field: 'ip', headerSort: true, formatter: ipFormatter, minWidth: 220, widthGrow: 2, responsive: 0 },
           { title: 'Method', field: 'method', headerSort: true, formatter: methodFormatter, width: 96, minWidth: 88, responsive: 4 },
-          { title: 'Source', field: 'source', headerSort: true, formatter: function(cell) { return escapeHtml(cell.getRow().getData().source_name || '—'); }, width: 120, minWidth: 104, responsive: 5 },
+          { title: 'Source', field: 'source', headerSort: true, formatter: function(cell) { return escapeHtml(cell.getRow().getData().source_name || '—'); }, width: 132, minWidth: 120, responsive: 5 },
           { title: 'Request', field: 'request', headerSort: true, formatter: requestFormatter, minWidth: 220, widthGrow: 4, responsive: 0 },
-          { title: 'Status', field: 'status', headerSort: true, formatter: statusFormatter, hozAlign: 'center', width: 76, minWidth: 72, responsive: 2 },
+          { title: 'User-Agent', field: 'user_agent', headerSort: true, formatter: userAgentFormatter, minWidth: 220, widthGrow: 2, responsive: 7 },
+          { title: 'Status', field: 'status', headerSort: true, formatter: statusFormatter, hozAlign: 'center', width: 90, minWidth: 90, responsive: 2 },
           { title: 'State', field: 'state', headerSort: true, formatter: stateFormatter, width: 112, minWidth: 104, responsive: 6 },
           { title: 'Reason', field: 'reason', headerSort: true, formatter: reasonFormatter, minWidth: 180, widthGrow: 2, responsive: 7 },
           { title: '', field: 'actions', headerSort: false, formatter: actionFormatter, hozAlign: 'center', width: 62, minWidth: 58, responsive: 1 },
@@ -2267,6 +2315,7 @@ const ipDetailsHTML = `<!doctype html>
     .tabulator .tabulator-header .tabulator-col { background: #0f172a; border-right: 1px solid #1e293b; }
     .tabulator .tabulator-header .tabulator-col.tabulator-sortable:hover { background: #111827; }
     .tabulator .tabulator-header .tabulator-col .tabulator-col-content { padding: .7rem .65rem; }
+    .tabulator .tabulator-header .tabulator-col .tabulator-col-title { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
     .tabulator .tabulator-row { background: #111827; border-bottom: 1px solid #1e293b; }
     .tabulator .tabulator-row:nth-child(even) { background: rgba(15, 23, 42, .55); }
     .tabulator .tabulator-tableholder .tabulator-row:hover { background: rgba(30, 41, 59, .82) !important; }
@@ -2580,12 +2629,12 @@ const ipDetailsHTML = `<!doctype html>
 
     function renderEvents(items) {
       upsertDetailTable('events', 'events-table', [
-        { title: 'Time', field: 'occurred_at', formatter: dateFormatter, sorter: 'datetime', width: 190, minWidth: 170, responsive: 0 },
+        { title: 'Time', field: 'occurred_at', formatter: dateFormatter, sorter: 'datetime', width: 196, minWidth: 196, responsive: 0 },
         { title: 'Source', field: 'source_name', formatter: function(cell) { return textCell(cell.getValue()); }, width: 110, minWidth: 100, responsive: 4 },
         { title: 'Host', field: 'host', formatter: function(cell) { return textCell(cell.getValue()); }, width: 180, minWidth: 140, responsive: 5 },
         { title: 'Method', field: 'method', formatter: methodFormatter, width: 92, minWidth: 84, hozAlign: 'center', responsive: 2 },
         { title: 'Request', field: 'uri', formatter: function(cell) { const row = cell.getRow().getData(); return textCell(row.uri || row.path, 'mono'); }, minWidth: 220, widthGrow: 3, responsive: 0 },
-        { title: 'Status', field: 'status', formatter: statusFormatter, hozAlign: 'center', width: 78, minWidth: 72, responsive: 1 },
+        { title: 'Status', field: 'status', formatter: statusFormatter, hozAlign: 'center', width: 90, minWidth: 90, responsive: 1 },
         { title: 'Decision', field: 'decision', formatter: eventDecisionFormatter, minWidth: 130, widthGrow: 1, responsive: 6 },
         { title: 'User agent', field: 'user_agent', formatter: function(cell) { return textCell(cell.getValue()); }, minWidth: 220, widthGrow: 2, responsive: 7 },
       ], items, 'No requests stored for this IP yet.', {
@@ -2596,7 +2645,7 @@ const ipDetailsHTML = `<!doctype html>
 
     function renderDecisions(items) {
       upsertDetailTable('decisions', 'decisions-table', [
-        { title: 'Time', field: 'created_at', formatter: dateFormatter, sorter: 'datetime', width: 190, minWidth: 170, responsive: 0 },
+        { title: 'Time', field: 'created_at', formatter: dateFormatter, sorter: 'datetime', width: 196, minWidth: 196, responsive: 0 },
         { title: 'Kind', field: 'kind', formatter: function(cell) { return textCell(cell.getValue()); }, width: 110, minWidth: 100, responsive: 2 },
         { title: 'Action', field: 'action', formatter: function(cell) { return textCell(cell.getValue()); }, width: 110, minWidth: 100, responsive: 1 },
         { title: 'Reason', field: 'reason', formatter: function(cell) { return textCell(cell.getValue()); }, minWidth: 220, widthGrow: 3, responsive: 0 },
@@ -2609,7 +2658,7 @@ const ipDetailsHTML = `<!doctype html>
 
     function renderBackend(items) {
       upsertDetailTable('backend', 'backend-table', [
-        { title: 'Time', field: 'created_at', formatter: dateFormatter, sorter: 'datetime', width: 190, minWidth: 170, responsive: 0 },
+        { title: 'Time', field: 'created_at', formatter: dateFormatter, sorter: 'datetime', width: 196, minWidth: 196, responsive: 0 },
         { title: 'Action', field: 'action', formatter: function(cell) { return textCell(cell.getValue()); }, width: 110, minWidth: 100, responsive: 1 },
         { title: 'Result', field: 'result', formatter: resultFormatter, width: 110, minWidth: 100, hozAlign: 'center', responsive: 2 },
         { title: 'Message', field: 'message', formatter: function(cell) { return textCell(cell.getValue()); }, minWidth: 240, widthGrow: 3, responsive: 0 },

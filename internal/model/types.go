@@ -237,6 +237,7 @@ type EventListOptions struct {
 	Offset        int
 	Sources       []string
 	Methods       []string
+	UserAgents    []string
 	StatusFilters []string
 	States        []string
 	BotFilters    []string
