@@ -1869,6 +1869,10 @@ const queryLogHTML = `<!doctype html>
       relayoutTable();
     }
 
+    function isColumnVisible(key) {
+      return visibleColumns[key] !== false;
+    }
+
     function setTableStatus(message) {
       tableStatusMessage = String(message || '');
       renderTableStatus();
@@ -2304,14 +2308,14 @@ const queryLogHTML = `<!doctype html>
         columns: [
           { title: 'Time', field: 'time', headerSort: true, formatter: timeFormatter, width: 196, minWidth: 196, responsive: 0 },
           { title: 'IP', field: 'ip', headerSort: true, formatter: ipFormatter, minWidth: 220, widthGrow: 2, responsive: 0 },
-          { title: 'Method', field: 'method', headerSort: true, formatter: methodFormatter, width: 96, minWidth: 88, responsive: 4 },
-          { title: 'Source', field: 'source', headerSort: true, formatter: function(cell) { return escapeHtml(cell.getRow().getData().source_name || '—'); }, width: 132, minWidth: 120, responsive: 5 },
+          { title: 'Method', field: 'method', visible: isColumnVisible('method'), headerSort: true, formatter: methodFormatter, width: 96, minWidth: 88, responsive: 4 },
+          { title: 'Source', field: 'source', visible: isColumnVisible('source'), headerSort: true, formatter: function(cell) { return escapeHtml(cell.getRow().getData().source_name || '—'); }, width: 132, minWidth: 120, responsive: 5 },
           { title: 'Request', field: 'request', headerSort: true, formatter: requestFormatter, minWidth: 220, widthGrow: 4, responsive: 0 },
-          { title: 'User-Agent', field: 'user_agent', headerSort: true, formatter: userAgentFormatter, minWidth: 220, widthGrow: 2, responsive: 7 },
-          { title: 'Status', field: 'status', headerSort: true, formatter: statusFormatter, hozAlign: 'center', width: 90, minWidth: 90, responsive: 2 },
-          { title: 'State', field: 'state', headerSort: true, formatter: stateFormatter, width: 112, minWidth: 104, responsive: 6 },
-          { title: 'Reason', field: 'reason', headerSort: true, formatter: reasonFormatter, minWidth: 180, widthGrow: 2, responsive: 7 },
-          { title: '', field: 'actions', headerSort: false, formatter: actionFormatter, hozAlign: 'center', width: 62, minWidth: 58, responsive: 1 },
+          { title: 'User-Agent', field: 'user_agent', visible: isColumnVisible('user_agent'), headerSort: true, formatter: userAgentFormatter, minWidth: 220, widthGrow: 2, responsive: 7 },
+          { title: 'Status', field: 'status', visible: isColumnVisible('status'), headerSort: true, formatter: statusFormatter, hozAlign: 'center', width: 90, minWidth: 90, responsive: 2 },
+          { title: 'State', field: 'state', visible: isColumnVisible('state'), headerSort: true, formatter: stateFormatter, width: 112, minWidth: 104, responsive: 6 },
+          { title: 'Reason', field: 'reason', visible: isColumnVisible('reason'), headerSort: true, formatter: reasonFormatter, minWidth: 180, widthGrow: 2, responsive: 7 },
+          { title: '', field: 'actions', visible: isColumnVisible('actions'), headerSort: false, formatter: actionFormatter, hozAlign: 'center', width: 62, minWidth: 58, responsive: 1 },
         ],
       });
 

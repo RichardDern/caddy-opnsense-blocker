@@ -205,6 +205,9 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(queryLogBody, `id="column-source"`) || !strings.Contains(queryLogBody, `id="column-reason"`) || !strings.Contains(queryLogBody, `id="column-user_agent"`) {
 		t.Fatalf("requests log page should expose column visibility controls")
 	}
+	if !strings.Contains(queryLogBody, `visible: isColumnVisible('method')`) || !strings.Contains(queryLogBody, `visible: isColumnVisible('actions')`) {
+		t.Fatalf("requests log page should initialize optional columns from saved visibility preferences")
+	}
 	if strings.Contains(queryLogBody, `id="controls-summary"`) {
 		t.Fatalf("requests log page should no longer expose the active filters summary line")
 	}
