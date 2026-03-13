@@ -199,6 +199,12 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(queryLogBody, `id="requests-table"`) {
 		t.Fatalf("requests log page should render the tabulator mount point")
 	}
+	if !strings.Contains(queryLogBody, `dataLoader: function() { return !suppressLoaderForNextDataLoad; },`) {
+		t.Fatalf("requests log page should suppress the loader during auto refresh only")
+	}
+	if !strings.Contains(queryLogBody, `function refreshNow(silentLoading)`) || !strings.Contains(queryLogBody, `refreshTimer = window.setTimeout(function() { refreshNow(true); }, 5000);`) {
+		t.Fatalf("requests log page should trigger silent auto refreshes")
+	}
 	if !strings.Contains(queryLogBody, "Auto refresh") {
 		t.Fatalf("requests log page should expose the auto refresh toggle")
 	}

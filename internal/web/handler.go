@@ -1288,6 +1288,7 @@ const queryLogHTML = `<!doctype html>
     let visibleColumns = loadColumnPreferences();
     let table = null;
     let refreshTimer = null;
+    let suppressLoaderForNextDataLoad = false;
 
     function loadBooleanPreference(key, fallback) {
       try {
@@ -1609,7 +1610,7 @@ const queryLogHTML = `<!doctype html>
         refreshTimer = null;
       }
       if (autoRefresh) {
-        refreshTimer = window.setTimeout(refreshNow, 5000);
+        refreshTimer = window.setTimeout(function() { refreshNow(true); }, 5000);
       }
     }
 
@@ -1620,10 +1621,11 @@ const queryLogHTML = `<!doctype html>
       scheduleRefresh();
     }
 
-    function refreshNow() {
+    function refreshNow(silentLoading) {
       if (!table) {
         return;
       }
+      suppressLoaderForNextDataLoad = Boolean(silentLoading);
       const currentPage = Number(table.getPage() || 1);
       table.setPage(currentPage);
     }
@@ -1735,6 +1737,7 @@ const queryLogHTML = `<!doctype html>
       table = new Tabulator('#requests-table', {
         ajaxURL: '/api/events',
         ajaxRequestFunc: ajaxRequest,
+        dataLoader: function() { return !suppressLoaderForNextDataLoad; },
         dataReceiveParams: {
           data: 'items',
           last_page: 'last_page',
@@ -1788,6 +1791,7 @@ const queryLogHTML = `<!doctype html>
       });
 
       table.on('pageLoaded', function() {
+        suppressLoaderForNextDataLoad = false;
         scheduleRefresh();
       });
 
@@ -1796,6 +1800,7 @@ const queryLogHTML = `<!doctype html>
       });
 
       table.on('dataLoadError', function(error) {
+        suppressLoaderForNextDataLoad = false;
         document.getElementById('table-status').textContent = String(error || 'Unable to load requests.');
         scheduleRefresh();
       });
