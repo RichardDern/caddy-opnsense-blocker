@@ -1215,6 +1215,7 @@ const queryLogHTML = `<!doctype html>
     .tabulator .tabulator-header .tabulator-col .tabulator-col-content { padding: .75rem .65rem; }
     .tabulator .tabulator-row { background: #111827; border-bottom: 1px solid #1e293b; }
     .tabulator .tabulator-row:nth-child(even) { background: rgba(15, 23, 42, .55); }
+    .tabulator .tabulator-tableholder .tabulator-row:hover { background: rgba(30, 41, 59, .82) !important; }
     .tabulator .tabulator-tableholder { width: 100% !important; }
     .tabulator .tabulator-tableholder .tabulator-table { min-width: 100% !important; width: 100% !important; }
     .tabulator .tabulator-cell { padding: .55rem .65rem; border-right: 1px solid #1e293b; color: #e2e8f0; }
@@ -2268,6 +2269,7 @@ const ipDetailsHTML = `<!doctype html>
     .tabulator .tabulator-header .tabulator-col .tabulator-col-content { padding: .7rem .65rem; }
     .tabulator .tabulator-row { background: #111827; border-bottom: 1px solid #1e293b; }
     .tabulator .tabulator-row:nth-child(even) { background: rgba(15, 23, 42, .55); }
+    .tabulator .tabulator-tableholder .tabulator-row:hover { background: rgba(30, 41, 59, .82) !important; }
     .tabulator .tabulator-cell { padding: .55rem .65rem; border-right: 1px solid #1e293b; color: #e2e8f0; }
     .tabulator .tabulator-footer { background: #0b1120; border-top: 1px solid #334155; color: #cbd5e1; }
     .tabulator .tabulator-footer .tabulator-page { background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: .45rem; }
