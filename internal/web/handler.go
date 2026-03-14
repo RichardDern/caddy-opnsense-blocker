@@ -867,6 +867,10 @@ const ipDetailsHTML = `<!doctype html>
     .bot-mark.yandex { background: #dc2626; }
     .bot-mark.baidu { background: #7c3aed; }
     .bot-mark.bytespider { background: #111827; }
+    .spamhaus-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 2.6rem; padding: .2rem .55rem; border-radius: 999px; font-size: .78rem; font-weight: 700; background: rgba(71, 85, 105, .3); color: #cbd5e1; }
+    .spamhaus-badge.listed { background: rgba(239, 68, 68, .22); color: #fca5a5; }
+    .spamhaus-badge.clear { background: rgba(34, 197, 94, .2); color: #86efac; }
+    .spamhaus-badge.unknown { background: rgba(71, 85, 105, .3); color: #cbd5e1; }
     .kv { display: grid; gap: .45rem; }
     .actions { display: flex; gap: .35rem; flex-wrap: wrap; margin-top: .9rem; }
     button { background: #2563eb; color: white; border: 0; border-radius: .45rem; padding: .35rem .6rem; cursor: pointer; }
@@ -1092,6 +1096,13 @@ const ipDetailsHTML = `<!doctype html>
       return '<span class="badge bot-badge ' + badgeClass + '"><span class="bot-mark ' + escapeHtml(visual.className) + '">' + escapeHtml(visual.short) + '</span><span>' + escapeHtml(bot.name || 'Bot') + '</span></span>';
     }
 
+    function renderSpamhausBadge(reputation) {
+      const listed = !!((reputation || {}).spamhaus_listed);
+      const state = listed ? 'listed' : 'clear';
+      const label = listed ? 'Yes' : 'No';
+      return '<span class="spamhaus-badge ' + state + '">' + escapeHtml(label) + '</span>';
+    }
+
     async function sendAction(action, promptLabel) {
       const reason = window.prompt(promptLabel, '');
       if (reason === null) {
@@ -1177,8 +1188,7 @@ const ipDetailsHTML = `<!doctype html>
         rows.push('<div><strong>Abuse contact</strong>: ' + escapeHtml(investigation.registration.abuse_email || '—') + '</div>');
       }
       if (investigation.reputation) {
-        const label = investigation.reputation.spamhaus_listed ? 'Yes' : 'No';
-        rows.push('<div><strong>Spamhaus</strong>: ' + escapeHtml(label) + '</div>');
+        rows.push('<div><strong>Spamhaus</strong>: ' + renderSpamhausBadge(investigation.reputation) + '</div>');
         if (investigation.reputation.error) {
           rows.push('<div><strong>Spamhaus error</strong>: ' + escapeHtml(investigation.reputation.error) + '</div>');
         }

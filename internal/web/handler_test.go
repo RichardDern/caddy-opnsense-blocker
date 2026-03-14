@@ -237,6 +237,9 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	if !strings.Contains(body, `function upsertDetailTable(key, targetId, columns, rows, emptyText, options)`) {
 		t.Fatalf("ip details page should use Tabulator for detail lists")
 	}
+	if !strings.Contains(body, `class="spamhaus-badge `) || !strings.Contains(body, `function renderSpamhausBadge(reputation)`) {
+		t.Fatalf("ip details page should render a dedicated Spamhaus badge")
+	}
 	if strings.Contains(body, `id="decisions-body"`) || strings.Contains(body, `id="events-body"`) || strings.Contains(body, `id="backend-body"`) {
 		t.Fatalf("ip details page should no longer render raw table body placeholders")
 	}
