@@ -82,6 +82,9 @@ sources:
 	if !cfg.Investigation.SpamhausEnabled {
 		t.Fatalf("expected spamhaus checks to default to enabled")
 	}
+	if !cfg.Investigation.BlockOnSpamhaus {
+		t.Fatalf("expected block_on_spamhaus to default to enabled")
+	}
 	if !cfg.OPNsense.EnsureAlias {
 		t.Fatalf("expected ensure_alias to default to enabled")
 	}
@@ -125,6 +128,7 @@ func TestLoadPreservesExplicitFalseForTrueDefaults(t *testing.T) {
 	payload := fmt.Sprintf(`investigation:
   enabled: false
   spamhaus_enabled: false
+  block_on_spamhaus: false
 opnsense:
   enabled: false
   ensure_alias: false
@@ -149,6 +153,9 @@ sources:
 	}
 	if cfg.Investigation.SpamhausEnabled {
 		t.Fatalf("expected investigation.spamhaus_enabled=false to be preserved")
+	}
+	if cfg.Investigation.BlockOnSpamhaus {
+		t.Fatalf("expected investigation.block_on_spamhaus=false to be preserved")
 	}
 	if cfg.OPNsense.EnsureAlias {
 		t.Fatalf("expected opnsense.ensure_alias=false to be preserved")

@@ -247,6 +247,35 @@ func anyBotExistsClause(ipExpression string) string {
 	)`
 }
 
+func spamhausStatusExpression(ipExpression string) string {
+	return `CASE
+		WHEN EXISTS (
+			SELECT 1
+			FROM ip_investigations i
+			WHERE i.ip = ` + ipExpression + `
+			  AND json_valid(i.payload_json)
+			  AND COALESCE(json_extract(i.payload_json, '$.reputation.spamhaus_listed'), 0) = 1
+		) THEN '` + string(model.SpamhausStatusListed) + `'
+		WHEN EXISTS (
+			SELECT 1
+			FROM ip_investigations i
+			WHERE i.ip = ` + ipExpression + `
+			  AND json_valid(i.payload_json)
+			  AND json_type(i.payload_json, '$.reputation') IS NOT NULL
+			  AND COALESCE(json_extract(i.payload_json, '$.reputation.error'), '') = ''
+		) THEN '` + string(model.SpamhausStatusClear) + `'
+		ELSE '` + string(model.SpamhausStatusUnknown) + `'
+	END`
+}
+
+func spamhausSortRankExpression(ipExpression string) string {
+	return `CASE
+		WHEN ` + spamhausStatusExpression(ipExpression) + ` = '` + string(model.SpamhausStatusListed) + `' THEN 2
+		WHEN ` + spamhausStatusExpression(ipExpression) + ` = '` + string(model.SpamhausStatusClear) + `' THEN 1
+		ELSE 0
+	END`
+}
+
 func overviewFilterQueryParts(options model.OverviewOptions) (joins []string, clauses []string) {
 	if !options.ShowAllowed {
 		joins = append(joins, `LEFT JOIN ip_state s ON s.ip = e.client_ip`)
@@ -348,6 +377,8 @@ func eventOrderClause(options model.EventListOptions) string {
 		return fmt.Sprintf(`e.uri %s, e.host %s, e.occurred_at %s, e.id %s`, direction, direction, tieDirection, tieDirection)
 	case "status":
 		return fmt.Sprintf(`e.status %s, e.occurred_at %s, e.id %s`, direction, tieDirection, tieDirection)
+	case "spamhaus":
+		return fmt.Sprintf(`%s %s, e.occurred_at %s, e.id %s`, spamhausSortRankExpression(`e.client_ip`), direction, tieDirection, tieDirection)
 	case "state":
 		return fmt.Sprintf(`%s %s, e.occurred_at %s, e.id %s`, stateExpr, direction, tieDirection, tieDirection)
 	case "reason":
@@ -471,6 +502,29 @@ func eventFilterQueryParts(options model.EventListOptions) (joins []string, clau
 	if statusClause != "" {
 		clauses = append(clauses, statusClause)
 		args = append(args, statusArgs...)
+	}
+	spamhausFilters := normalizedStringList(options.SpamhausFilters)
+	if len(spamhausFilters) > 0 {
+		filtered := make([]string, 0, len(spamhausFilters))
+		for _, filter := range spamhausFilters {
+			normalized := model.SpamhausStatus(strings.ToLower(strings.TrimSpace(filter)))
+			if normalized == "" || normalized == "all" {
+				filtered = nil
+				break
+			}
+			switch normalized {
+			case model.SpamhausStatusListed, model.SpamhausStatusClear, model.SpamhausStatusUnknown:
+				filtered = append(filtered, string(normalized))
+			default:
+				return nil, nil, nil, fmt.Errorf("invalid spamhaus filter %q", filter)
+			}
+		}
+		if len(filtered) > 0 {
+			clauses = append(clauses, spamhausStatusExpression(`e.client_ip`)+` IN (`+placeholders(len(filtered))+`)`)
+			for _, filter := range filtered {
+				args = append(args, filter)
+			}
+		}
 	}
 	botFilters := normalizedStringList(options.BotFilters)
 	if len(botFilters) == 0 && !options.ShowKnownBots {

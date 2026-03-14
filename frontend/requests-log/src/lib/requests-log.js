@@ -4,6 +4,7 @@ export const DEFAULT_FILTERS = Object.freeze({
   source: [],
   method: [],
   status: [],
+  spamhaus: [],
   state: [],
   bot: [],
   userAgent: [],
@@ -14,6 +15,7 @@ export const DEFAULT_VISIBLE_COLUMNS = Object.freeze({
   source: true,
   user_agent: false,
   status: true,
+  spamhaus: true,
   state: true,
   reason: true,
   actions: true,
@@ -38,6 +40,11 @@ export const STATUS_OPTIONS = [
 ]
 
 export const STATE_OPTIONS = ['observed', 'review', 'blocked', 'allowed']
+export const SPAMHAUS_OPTIONS = [
+  { value: 'listed', label: 'Listed' },
+  { value: 'clear', label: 'Not listed' },
+  { value: 'unknown', label: 'Unknown' },
+]
 export const BOT_OPTIONS = [
   { value: 'known', label: 'Known bots' },
   { value: 'possible', label: 'Possible bots' },
@@ -54,6 +61,7 @@ const PREF_KEYS = Object.freeze({
   source: 'cob.requests.source',
   method: 'cob.requests.method',
   status: 'cob.requests.status',
+  spamhaus: 'cob.requests.spamhaus',
   state: 'cob.requests.state',
   bot: 'cob.requests.botFilter',
   userAgent: 'cob.requests.userAgent',
@@ -170,7 +178,7 @@ function parsePositiveInt(raw, fallback) {
 
 function normalizeSortField(raw) {
   const value = String(raw || '').trim()
-  const allowed = new Set(['time', 'ip', 'method', 'source', 'request', 'user_agent', 'status', 'state', 'reason'])
+  const allowed = new Set(['time', 'ip', 'method', 'source', 'request', 'user_agent', 'status', 'spamhaus', 'state', 'reason'])
   return allowed.has(value) ? value : 'time'
 }
 
@@ -186,6 +194,7 @@ export function loadInitialState(availableSources = []) {
     source: sourceFilter.length > 0 ? sourceFilter : loadArrayPreference(PREF_KEYS.source),
     method: parseArrayParam(params, 'method').length > 0 ? parseArrayParam(params, 'method') : loadArrayPreference(PREF_KEYS.method),
     status: parseArrayParam(params, 'status').length > 0 ? parseArrayParam(params, 'status') : loadArrayPreference(PREF_KEYS.status),
+    spamhaus: parseArrayParam(params, 'spamhaus').length > 0 ? parseArrayParam(params, 'spamhaus') : loadArrayPreference(PREF_KEYS.spamhaus),
     state: parseArrayParam(params, 'state').length > 0 ? parseArrayParam(params, 'state') : loadArrayPreference(PREF_KEYS.state),
     bot: parseArrayParam(params, 'bot_filter').length > 0 ? parseArrayParam(params, 'bot_filter') : loadArrayPreference(PREF_KEYS.bot),
     userAgent: parseArrayParam(params, 'user_agent').length > 0 ? parseArrayParam(params, 'user_agent') : loadArrayPreference(PREF_KEYS.userAgent),
@@ -213,6 +222,7 @@ export function saveFilterPreferences(filters) {
   saveArrayPreference(PREF_KEYS.source, filters.source)
   saveArrayPreference(PREF_KEYS.method, filters.method)
   saveArrayPreference(PREF_KEYS.status, filters.status)
+  saveArrayPreference(PREF_KEYS.spamhaus, filters.spamhaus)
   saveArrayPreference(PREF_KEYS.state, filters.state)
   saveArrayPreference(PREF_KEYS.bot, filters.bot)
   saveArrayPreference(PREF_KEYS.userAgent, filters.userAgent)
@@ -231,6 +241,7 @@ export function cloneFilters(filters) {
     source: [...(filters.source || [])],
     method: [...(filters.method || [])],
     status: [...(filters.status || [])],
+    spamhaus: [...(filters.spamhaus || [])],
     state: [...(filters.state || [])],
     bot: [...(filters.bot || [])],
     userAgent: [...(filters.userAgent || [])],
@@ -242,6 +253,7 @@ export function buildRequestsURL(state) {
   for (const value of state.filters.source) params.append('source', value)
   for (const value of state.filters.method) params.append('method', value)
   for (const value of state.filters.status) params.append('status', value)
+  for (const value of state.filters.spamhaus) params.append('spamhaus', value)
   for (const value of state.filters.state) params.append('state', value)
   for (const value of state.filters.bot) params.append('bot_filter', value)
   for (const value of state.filters.userAgent) params.append('user_agent', value)
@@ -283,6 +295,7 @@ export function buildEventsURL(state, stream = false) {
   for (const value of state.filters.source) params.append('source', value)
   for (const value of state.filters.method) params.append('method', value)
   for (const value of state.filters.status) params.append('status', value)
+  for (const value of state.filters.spamhaus) params.append('spamhaus', value)
   for (const value of state.filters.state) params.append('state', value)
   for (const value of state.filters.bot) params.append('bot_filter', value)
   for (const value of state.filters.userAgent) params.append('user_agent', value)
@@ -329,6 +342,28 @@ export function statusCodeClass(value) {
     return 'client-error'
   }
   return ''
+}
+
+export function spamhausLabel(value) {
+  switch (String(value || '').trim().toLowerCase()) {
+    case 'listed':
+      return 'Yes'
+    case 'clear':
+      return 'No'
+    default:
+      return '—'
+  }
+}
+
+export function spamhausClass(value) {
+  switch (String(value || '').trim().toLowerCase()) {
+    case 'listed':
+      return 'listed'
+    case 'clear':
+      return 'clear'
+    default:
+      return 'unknown'
+  }
 }
 
 export function botChipVisual(bot) {

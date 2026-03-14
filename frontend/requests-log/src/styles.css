@@ -73,6 +73,7 @@ h1, h2 { margin: 0; }
 .col-method { width: 6rem; }
 .col-source { width: 7rem; }
 .col-status { width: 5rem; }
+.col-spamhaus { width: 6.5rem; }
 .col-state { width: 6.5rem; }
 .col-actions { width: 3.25rem; }
 .col-ip { width: 15rem; }
@@ -90,6 +91,10 @@ h1, h2 { margin: 0; }
 .status-code { display: inline-block; font-size: .84rem; font-weight: 700; color: #e2e8f0; }
 .status-code.client-error { color: #facc15; }
 .status-code.server-error { color: #fb923c; }
+.spamhaus-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 2.6rem; padding: .2rem .55rem; border-radius: 999px; font-size: .76rem; font-weight: 700; background: rgba(71, 85, 105, .3); color: #cbd5e1; }
+.spamhaus-pill.listed { background: rgba(239, 68, 68, .22); color: #fca5a5; }
+.spamhaus-pill.clear { background: rgba(34, 197, 94, .2); color: #86efac; }
+.spamhaus-pill.unknown { background: rgba(71, 85, 105, .3); color: #cbd5e1; }
 .action-icon { width: 1.9rem; height: 1.9rem; padding: 0; border-radius: .5rem; background: #334155; color: #fff; }
 .action-icon.block { background: #7f1d1d; }
 .action-icon.unblock { background: #0f766e; }

@@ -74,9 +74,18 @@ type Event struct {
 	CreatedAt       time.Time          `json:"created_at"`
 	CurrentState    IPStateStatus      `json:"current_state"`
 	ManualOverride  ManualOverride     `json:"manual_override"`
+	SpamhausStatus  SpamhausStatus     `json:"spamhaus_status"`
 	Bot             *BotMatch          `json:"bot,omitempty"`
 	Actions         ActionAvailability `json:"actions"`
 }
+
+type SpamhausStatus string
+
+const (
+	SpamhausStatusUnknown SpamhausStatus = "unknown"
+	SpamhausStatusListed  SpamhausStatus = "listed"
+	SpamhausStatusClear   SpamhausStatus = "clear"
+)
 
 type IPState struct {
 	IP             string         `json:"ip"`
@@ -231,18 +240,19 @@ type OverviewOptions struct {
 }
 
 type EventListOptions struct {
-	ShowKnownBots bool
-	ShowAllowed   bool
-	ReviewOnly    bool
-	Offset        int
-	Sources       []string
-	Methods       []string
-	UserAgents    []string
-	StatusFilters []string
-	States        []string
-	BotFilters    []string
-	SortBy        string
-	SortDesc      bool
+	ShowKnownBots   bool
+	ShowAllowed     bool
+	ReviewOnly      bool
+	Offset          int
+	Sources         []string
+	Methods         []string
+	UserAgents      []string
+	StatusFilters   []string
+	States          []string
+	BotFilters      []string
+	SpamhausFilters []string
+	SortBy          string
+	SortDesc        bool
 }
 
 type SourceOffset struct {

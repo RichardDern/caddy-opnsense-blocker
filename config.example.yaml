@@ -17,6 +17,7 @@ investigation:
   timeout: 8s
   user_agent: caddy-opnsense-blocker/0.2
   spamhaus_enabled: true
+  block_on_spamhaus: true
   background_workers: 2
   background_poll_interval: 30s
   background_lookback: 0s

@@ -90,6 +90,10 @@ Query parameters:
   - repeat the parameter to OR multiple status selectors together
   - accepts a full HTTP status code such as `404`
   - also accepts a class selector such as `4xx` or `5xx`
+- `spamhaus`
+  - optional
+  - repeat the parameter to OR multiple Spamhaus states together
+  - accepted values: `listed`, `clear`, `unknown`
 - `state`
   - optional
   - repeat the parameter to OR multiple states together
@@ -102,7 +106,7 @@ Query parameters:
 - `sort_by`
   - optional
   - default: `time`
-  - accepted values: `time`, `ip`, `method`, `source`, `request`, `user_agent`, `status`, `state`, `reason`
+  - accepted values: `time`, `ip`, `method`, `source`, `request`, `user_agent`, `status`, `spamhaus`, `state`, `reason`
 - `sort_dir`
   - optional
   - default: `desc`
@@ -137,6 +141,7 @@ Each event includes:
 - decision, primary reason, all reasons, and whether it was enforced
 - raw Caddy JSON
 - current IP state and manual override
+- `spamhaus_status` with one of `listed`, `clear`, or `unknown`
 
 ## `GET /api/ips`
 

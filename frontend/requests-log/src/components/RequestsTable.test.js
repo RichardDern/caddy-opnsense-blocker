@@ -15,6 +15,7 @@ describe('RequestsTable', () => {
           uri: '/wp-login.php',
           user_agent: 'Googlebot/2.1',
           status: 404,
+          spamhaus_status: 'listed',
           current_state: 'review',
           decision_reason: 'Suspicious path prefix',
           bot: { name: 'Googlebot', icon: '🤖', provider_id: 'google_official', verified: true },
@@ -25,6 +26,7 @@ describe('RequestsTable', () => {
           source: true,
           user_agent: true,
           status: true,
+          spamhaus: true,
           state: true,
           reason: true,
           actions: true,
@@ -37,6 +39,7 @@ describe('RequestsTable', () => {
 
     expect(wrapper.find('.bot-chip').exists()).toBe(true)
     expect(wrapper.find('.bot-chip').text()).toBe('G')
+    expect(wrapper.find('.spamhaus-pill').text()).toBe('Yes')
     expect(wrapper.find('.ip-link').text()).toBe('203.0.113.10')
   })
 })

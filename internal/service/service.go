@@ -313,6 +313,20 @@ func (s *Service) processRecord(ctx context.Context, source config.SourceConfig,
 	}
 
 	decision := s.evaluator.Evaluate(record, profile, override)
+	if override != model.ManualOverrideForceAllow && s.cfg.Investigation.BlockOnSpamhaus {
+		investigationCtx := ctx
+		cancel := func() {}
+		if s.cfg.Investigation.Timeout.Duration > 0 {
+			investigationCtx, cancel = context.WithTimeout(ctx, s.cfg.Investigation.Timeout.Duration)
+		}
+		investigation, investigationErr := s.ensureInvestigation(investigationCtx, record.ClientIP, []string{record.UserAgent}, false)
+		cancel()
+		if investigationErr != nil {
+			s.logger.Printf("spamhaus check %s: %v", record.ClientIP, investigationErr)
+		} else if spamhausStatusFromInvestigation(investigation) == model.SpamhausStatusListed {
+			decision = forceSpamhausBlock(decision)
+		}
+	}
 	event := model.Event{
 		SourceName:      source.Name,
 		ProfileName:     source.Profile,
@@ -479,6 +493,10 @@ func (s *Service) markInvestigationDone(ip string) {
 }
 
 func (s *Service) refreshInvestigation(ctx context.Context, ip string, force bool) (*model.IPInvestigation, error) {
+	return s.ensureInvestigation(ctx, ip, nil, force)
+}
+
+func (s *Service) ensureInvestigation(ctx context.Context, ip string, extraUserAgents []string, force bool) (*model.IPInvestigation, error) {
 	if s.investigator == nil {
 		return nil, nil
 	}
@@ -498,6 +516,7 @@ func (s *Service) refreshInvestigation(ctx context.Context, ip string, force boo
 	if err != nil {
 		return nil, err
 	}
+	userAgents = mergeUserAgents(userAgents, extraUserAgents)
 	fresh, err := s.investigator.Investigate(ctx, normalized, userAgents)
 	if err != nil {
 		return nil, err
@@ -506,6 +525,50 @@ func (s *Service) refreshInvestigation(ctx context.Context, ip string, force boo
 		return nil, err
 	}
 	return &fresh, nil
+}
+
+func spamhausStatusFromInvestigation(investigation *model.IPInvestigation) model.SpamhausStatus {
+	if investigation == nil || investigation.Reputation == nil {
+		return model.SpamhausStatusUnknown
+	}
+	if investigation.Reputation.SpamhausListed {
+		return model.SpamhausStatusListed
+	}
+	if strings.TrimSpace(investigation.Reputation.Error) == "" {
+		return model.SpamhausStatusClear
+	}
+	return model.SpamhausStatusUnknown
+}
+
+func forceSpamhausBlock(decision model.Decision) model.Decision {
+	reasons := []string{"spamhaus_listed"}
+	for _, reason := range decision.Reasons {
+		reason = strings.TrimSpace(reason)
+		if reason == "" || reason == "spamhaus_listed" {
+			continue
+		}
+		reasons = append(reasons, reason)
+	}
+	return model.Decision{Action: model.DecisionActionBlock, Reasons: reasons}
+}
+
+func mergeUserAgents(first []string, second []string) []string {
+	items := make([]string, 0, len(first)+len(second))
+	seen := make(map[string]struct{}, len(first)+len(second))
+	for _, group := range [][]string{first, second} {
+		for _, value := range group {
+			normalized := strings.TrimSpace(value)
+			if normalized == "" {
+				continue
+			}
+			if _, ok := seen[normalized]; ok {
+				continue
+			}
+			seen[normalized] = struct{}{}
+			items = append(items, normalized)
+		}
+	}
+	return items
 }
 
 func (s *Service) readNewLines(ctx context.Context, source config.SourceConfig) ([]string, error) {
@@ -775,7 +838,9 @@ func (s *Service) decorateEvents(ctx context.Context, items []model.Event) error
 		ip := items[index].ClientIP
 		if investigation, ok := investigations[ip]; ok {
 			items[index].Bot = investigation.Bot
+			items[index].SpamhausStatus = spamhausStatusFromInvestigation(&investigation)
 		} else {
+			items[index].SpamhausStatus = model.SpamhausStatusUnknown
 			s.enqueueInvestigation(ip)
 		}
 		if _, ok := actionsByIP[ip]; !ok {

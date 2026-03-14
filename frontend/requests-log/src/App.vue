@@ -8,6 +8,7 @@ import {
   DEFAULT_VISIBLE_COLUMNS,
   METHOD_OPTIONS,
   PAGE_SIZE_OPTIONS,
+  SPAMHAUS_OPTIONS,
   STATE_OPTIONS,
   STATUS_OPTIONS,
   USER_AGENT_OPTIONS,
@@ -313,6 +314,13 @@ onBeforeUnmount(() => {
             <div class="field-hint">Leave empty for any status.</div>
           </div>
           <div class="field">
+            <label for="spamhaus-filter">Spamhaus</label>
+            <select id="spamhaus-filter" v-model="filterForm.spamhaus" multiple size="3">
+              <option v-for="option in SPAMHAUS_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
+            </select>
+            <div class="field-hint">Filter by Spamhaus listing state.</div>
+          </div>
+          <div class="field">
             <label for="state-filter">State</label>
             <select id="state-filter" v-model="filterForm.state" multiple size="4">
               <option v-for="state in STATE_OPTIONS" :key="state" :value="state">{{ state.charAt(0).toUpperCase() + state.slice(1) }}</option>
@@ -350,6 +358,7 @@ onBeforeUnmount(() => {
               <label class="column-chip"><input id="column-source" v-model="visibleColumns.source" type="checkbox" @change="onColumnsChange">Source</label>
               <label class="column-chip"><input id="column-user_agent" v-model="visibleColumns.user_agent" type="checkbox" @change="onColumnsChange">User-Agent</label>
               <label class="column-chip"><input id="column-status" v-model="visibleColumns.status" type="checkbox" @change="onColumnsChange">Status</label>
+              <label class="column-chip"><input id="column-spamhaus" v-model="visibleColumns.spamhaus" type="checkbox" @change="onColumnsChange">Spamhaus</label>
               <label class="column-chip"><input id="column-state" v-model="visibleColumns.state" type="checkbox" @change="onColumnsChange">State</label>
               <label class="column-chip"><input id="column-reason" v-model="visibleColumns.reason" type="checkbox" @change="onColumnsChange">Reason</label>
               <label class="column-chip"><input id="column-actions" v-model="visibleColumns.actions" type="checkbox" @change="onColumnsChange">Actions</label>

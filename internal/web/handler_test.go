@@ -59,7 +59,7 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 	}
 
 	recorder = httptest.NewRecorder()
-	request = httptest.NewRequest(http.MethodGet, "/api/events?hours=24&limit=250&page=2&source=main&source=gitea&method=GET&method=POST&user_agent=present&user_agent=missing&status=4xx&status=403&state=review&state=blocked&bot_filter=known&bot_filter=possible&sort_by=user_agent&sort_dir=asc", nil)
+	request = httptest.NewRequest(http.MethodGet, "/api/events?hours=24&limit=250&page=2&source=main&source=gitea&method=GET&method=POST&user_agent=present&user_agent=missing&status=4xx&status=403&spamhaus=listed&spamhaus=unknown&state=review&state=blocked&bot_filter=known&bot_filter=possible&sort_by=spamhaus&sort_dir=asc", nil)
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("unexpected filtered events status: %d", recorder.Code)
@@ -79,9 +79,10 @@ func TestHandlerServesOverviewAndManualActions(t *testing.T) {
 		!reflect.DeepEqual(app.lastEventOptions.Methods, []string{"GET", "POST"}) ||
 		!reflect.DeepEqual(app.lastEventOptions.UserAgents, []string{"present", "missing"}) ||
 		!reflect.DeepEqual(app.lastEventOptions.StatusFilters, []string{"4xx", "403"}) ||
+		!reflect.DeepEqual(app.lastEventOptions.SpamhausFilters, []string{"listed", "unknown"}) ||
 		!reflect.DeepEqual(app.lastEventOptions.States, []string{string(model.IPStateReview), string(model.IPStateBlocked)}) ||
 		!reflect.DeepEqual(app.lastEventOptions.BotFilters, []string{"known", "possible"}) ||
-		app.lastEventOptions.SortBy != "user_agent" ||
+		app.lastEventOptions.SortBy != "spamhaus" ||
 		app.lastEventOptions.SortDesc ||
 		app.lastEventOptions.ReviewOnly {
 		t.Fatalf("event filter options were not forwarded correctly: %+v", app.lastEventOptions)

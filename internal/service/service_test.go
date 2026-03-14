@@ -397,6 +397,89 @@ sources:
 	}
 }
 
+func TestServiceImmediatelyBlocksSpamhausListedIPs(t *testing.T) {
+	t.Parallel()
+
+	tempDir := t.TempDir()
+	logPath := filepath.Join(tempDir, "access.log")
+	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+		t.Fatalf("create log: %v", err)
+	}
+
+	configPath := filepath.Join(tempDir, "config.yaml")
+	payload := fmt.Sprintf(`storage:
+  path: %s/blocker.db
+investigation:
+  enabled: true
+  timeout: 500ms
+  block_on_spamhaus: true
+  background_workers: 0
+profiles:
+  main:
+    auto_block: false
+sources:
+  - name: main
+    path: %s
+    profile: main
+`, tempDir, logPath)
+	if err := os.WriteFile(configPath, []byte(payload), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	database, err := store.Open(cfg.Storage.Path)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer database.Close()
+	investigator := &fakeSpamhausInvestigator{}
+	svc := New(cfg, database, nil, investigator, log.New(os.Stderr, "", 0))
+
+	record := model.AccessLogRecord{
+		OccurredAt: time.Now().UTC(),
+		RemoteIP:   "198.51.100.80",
+		ClientIP:   "203.0.113.80",
+		Host:       "example.test",
+		Method:     http.MethodGet,
+		URI:        "/not-suspicious",
+		Path:       "/not-suspicious",
+		Status:     http.StatusNotFound,
+		UserAgent:  "curl/8.0",
+		RawJSON:    `{"status":404}`,
+	}
+	if err := svc.processRecord(context.Background(), cfg.Sources[0], cfg.Profiles["main"], record); err != nil {
+		t.Fatalf("process record: %v", err)
+	}
+
+	state, found, err := database.GetIPState(context.Background(), record.ClientIP)
+	if err != nil || !found {
+		t.Fatalf("load ip state: found=%v err=%v", found, err)
+	}
+	if state.State != model.IPStateBlocked {
+		t.Fatalf("expected spamhaus-listed ip to be blocked, got %+v", state)
+	}
+
+	items, err := svc.ListEvents(context.Background(), time.Now().UTC().Add(-time.Hour), 10, model.EventListOptions{})
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("expected one event, got %+v", items)
+	}
+	if items[0].Decision != model.DecisionActionBlock || items[0].DecisionReason != "spamhaus_listed" || items[0].SpamhausStatus != model.SpamhausStatusListed {
+		t.Fatalf("unexpected event after spamhaus block: %+v", items[0])
+	}
+	if investigator.callCount() != 1 {
+		t.Fatalf("expected one immediate investigation call, got %d", investigator.callCount())
+	}
+	if !investigator.sawUserAgent("curl/8.0") {
+		t.Fatalf("expected immediate spamhaus check to include the current user-agent")
+	}
+}
+
 type fakeOPNsenseServer struct {
 	*httptest.Server
 	mu          sync.Mutex
@@ -533,4 +616,41 @@ func (f *fakeInvestigator) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.count
+}
+
+type fakeSpamhausInvestigator struct {
+	mu         sync.Mutex
+	count      int
+	userAgents []string
+}
+
+func (f *fakeSpamhausInvestigator) Investigate(_ context.Context, ip string, userAgents []string) (model.IPInvestigation, error) {
+	f.mu.Lock()
+	f.count++
+	f.userAgents = append([]string(nil), userAgents...)
+	f.mu.Unlock()
+	return model.IPInvestigation{
+		IP:        ip,
+		UpdatedAt: time.Now().UTC(),
+		Reputation: &model.ReputationInfo{
+			SpamhausListed: true,
+		},
+	}, nil
+}
+
+func (f *fakeSpamhausInvestigator) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.count
+}
+
+func (f *fakeSpamhausInvestigator) sawUserAgent(expected string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, value := range f.userAgents {
+		if value == expected {
+			return true
+		}
+	}
+	return false
 }

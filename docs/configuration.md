@@ -58,6 +58,9 @@ Controls bot detection and external IP lookups.
 - `spamhaus_enabled`
   - default: `true`
   - Enables Spamhaus DNSBL lookups for non-bot investigations.
+- `block_on_spamhaus`
+  - default: `true`
+  - Immediately upgrades a request to an automatic block when the client IP is confirmed as listed by Spamhaus.
 - `background_workers`
   - default: `2`
   - Number of background workers that fetch missing investigations.

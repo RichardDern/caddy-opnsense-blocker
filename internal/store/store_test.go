@@ -418,13 +418,27 @@ func TestStoreListEventsSupportsFiltersAndSorting(t *testing.T) {
 			t.Fatalf("record event %+v: %v", event, err)
 		}
 	}
-	for _, ip := range []string{"203.0.113.10", "203.0.113.11"} {
-		if err := db.SaveInvestigation(ctx, model.IPInvestigation{
-			IP:        ip,
-			UpdatedAt: baseTime,
-			Bot:       &model.BotMatch{Name: "Googlebot", ProviderID: "google_official", Verified: true},
-		}); err != nil {
-			t.Fatalf("save investigation for %s: %v", ip, err)
+	for _, investigation := range []model.IPInvestigation{
+		{
+			IP:         "203.0.113.10",
+			UpdatedAt:  baseTime,
+			Bot:        &model.BotMatch{Name: "Googlebot", ProviderID: "google_official", Verified: true},
+			Reputation: &model.ReputationInfo{SpamhausListed: true},
+		},
+		{
+			IP:         "203.0.113.11",
+			UpdatedAt:  baseTime,
+			Bot:        &model.BotMatch{Name: "Googlebot", ProviderID: "google_official", Verified: true},
+			Reputation: &model.ReputationInfo{SpamhausListed: false},
+		},
+		{
+			IP:         "203.0.113.20",
+			UpdatedAt:  baseTime,
+			Reputation: &model.ReputationInfo{SpamhausListed: false},
+		},
+	} {
+		if err := db.SaveInvestigation(ctx, investigation); err != nil {
+			t.Fatalf("save investigation for %s: %v", investigation.IP, err)
 		}
 	}
 
@@ -462,5 +476,33 @@ func TestStoreListEventsSupportsFiltersAndSorting(t *testing.T) {
 	}
 	if len(missingUAItems) != 1 || missingUAItems[0].ClientIP != "203.0.113.30" {
 		t.Fatalf("expected only the gitea row without user-agent, got %+v", missingUAItems)
+	}
+
+	listedItems, err := db.ListEvents(ctx, baseTime.Add(-time.Minute), 10, model.EventListOptions{
+		ShowKnownBots:   true,
+		ShowAllowed:     true,
+		SpamhausFilters: []string{string(model.SpamhausStatusListed)},
+		SortBy:          "spamhaus",
+		SortDesc:        true,
+	})
+	if err != nil {
+		t.Fatalf("list events with spamhaus listed filter: %v", err)
+	}
+	if len(listedItems) != 1 || listedItems[0].ClientIP != "203.0.113.10" {
+		t.Fatalf("expected only the listed ip, got %+v", listedItems)
+	}
+
+	unknownItems, err := db.ListEvents(ctx, baseTime.Add(-time.Minute), 10, model.EventListOptions{
+		ShowKnownBots:   true,
+		ShowAllowed:     true,
+		SpamhausFilters: []string{string(model.SpamhausStatusUnknown)},
+		SortBy:          "time",
+		SortDesc:        false,
+	})
+	if err != nil {
+		t.Fatalf("list events with spamhaus unknown filter: %v", err)
+	}
+	if len(unknownItems) != 1 || unknownItems[0].ClientIP != "203.0.113.30" {
+		t.Fatalf("expected only the unknown-spamhaus ip, got %+v", unknownItems)
 	}
 }

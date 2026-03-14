@@ -61,6 +61,7 @@ type InvestigationConfig struct {
 	Timeout                Duration `yaml:"timeout"`
 	UserAgent              string   `yaml:"user_agent"`
 	SpamhausEnabled        bool     `yaml:"spamhaus_enabled"`
+	BlockOnSpamhaus        bool     `yaml:"block_on_spamhaus"`
 	BackgroundWorkers      int      `yaml:"background_workers"`
 	BackgroundPollInterval Duration `yaml:"background_poll_interval"`
 	BackgroundLookback     Duration `yaml:"background_lookback"`
@@ -68,6 +69,7 @@ type InvestigationConfig struct {
 
 	enabledDefined         bool
 	spamhausEnabledDefined bool
+	blockOnSpamhausDefined bool
 }
 
 type OPNsenseConfig struct {
@@ -99,6 +101,8 @@ func (c *InvestigationConfig) UnmarshalYAML(node *yaml.Node) error {
 			c.enabledDefined = true
 		case "spamhaus_enabled":
 			c.spamhausEnabledDefined = true
+		case "block_on_spamhaus":
+			c.blockOnSpamhausDefined = true
 		}
 	}
 	return nil
@@ -223,6 +227,9 @@ func (c *Config) applyDefaults() error {
 	}
 	if !c.Investigation.spamhausEnabledDefined {
 		c.Investigation.SpamhausEnabled = true
+	}
+	if !c.Investigation.blockOnSpamhausDefined {
+		c.Investigation.BlockOnSpamhaus = true
 	}
 	if c.Investigation.BackgroundWorkers == 0 {
 		c.Investigation.BackgroundWorkers = 2
