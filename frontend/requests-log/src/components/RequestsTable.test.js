@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import RequestsTable from './RequestsTable.vue'
 
 describe('RequestsTable', () => {
-  it('does not render bot chips in the requests log IP column', () => {
+  it('renders provider-specific bot chips without using the raw backend icon', () => {
     const wrapper = mount(RequestsTable, {
       props: {
         items: [{
@@ -17,7 +17,7 @@ describe('RequestsTable', () => {
           status: 404,
           current_state: 'review',
           decision_reason: 'Suspicious path prefix',
-          bot: { name: 'Googlebot', icon: 'G', verified: true },
+          bot: { name: 'Googlebot', icon: '🤖', provider_id: 'google_official', verified: true },
           actions: { can_block: true, can_unblock: false },
         }],
         visibleColumns: {
@@ -35,7 +35,8 @@ describe('RequestsTable', () => {
       },
     })
 
-    expect(wrapper.find('.bot-chip').exists()).toBe(false)
+    expect(wrapper.find('.bot-chip').exists()).toBe(true)
+    expect(wrapper.find('.bot-chip').text()).toBe('G')
     expect(wrapper.find('.ip-link').text()).toBe('203.0.113.10')
   })
 })

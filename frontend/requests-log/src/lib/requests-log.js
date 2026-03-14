@@ -330,3 +330,40 @@ export function statusCodeClass(value) {
   }
   return ''
 }
+
+export function botChipVisual(bot) {
+  const candidate = String((bot || {}).provider_id || (bot || {}).name || '').toLowerCase()
+  const catalog = [
+    { match: ['google'], short: 'G', className: 'google' },
+    { match: ['bing', 'microsoft'], short: 'B', className: 'bing' },
+    { match: ['apple'], short: 'A', className: 'apple' },
+    { match: ['facebook', 'meta'], short: 'M', className: 'meta' },
+    { match: ['duckduckgo', 'duckduckbot'], short: 'D', className: 'duckduckgo' },
+    { match: ['gptbot', 'openai'], short: 'O', className: 'openai' },
+    { match: ['claudebot', 'anthropic'], short: 'C', className: 'anthropic' },
+    { match: ['perplexity'], short: 'P', className: 'perplexity' },
+    { match: ['semrush'], short: 'S', className: 'semrush' },
+    { match: ['yandex'], short: 'Y', className: 'yandex' },
+    { match: ['baidu'], short: 'B', className: 'baidu' },
+    { match: ['bytespider', 'tiktok'], short: 'T', className: 'bytespider' },
+  ]
+  for (const entry of catalog) {
+    if (entry.match.some(fragment => candidate.includes(fragment))) {
+      return entry
+    }
+  }
+  const name = String((bot || {}).name || '').trim()
+  return { short: (name[0] || '?').toUpperCase(), className: 'generic' }
+}
+
+export function botChipClasses(bot) {
+  const visual = botChipVisual(bot)
+  return ['bot-chip', visual.className, bot?.verified ? 'verified' : 'hint']
+}
+
+export function botChipTitle(bot) {
+  if (!bot) {
+    return ''
+  }
+  return `${bot.name || 'Bot'}${bot.verified ? '' : ' (possible)'}`
+}

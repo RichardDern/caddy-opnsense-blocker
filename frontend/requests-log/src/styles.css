@@ -52,7 +52,23 @@ h1, h2 { margin: 0; }
 .col-center { text-align: center; }
 .col-actions { width: 1%; white-space: nowrap; text-align: center; }
 .ellipsis { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-cell { display: flex; align-items: center; gap: .45rem; min-width: 0; }
 .ip-link { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-chip { display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; border-radius: 999px; border: 1px solid #334155; background: #0f172a; color: #e2e8f0; font-size: .72rem; font-weight: 700; cursor: help; flex: 0 0 auto; }
+.bot-chip.verified { border-color: #2563eb; }
+.bot-chip.hint { border-style: dashed; }
+.bot-chip.google { background: #2563eb; color: #fff; }
+.bot-chip.bing { background: #0284c7; color: #fff; }
+.bot-chip.apple { background: #475569; color: #fff; }
+.bot-chip.meta { background: #2563eb; color: #fff; }
+.bot-chip.duckduckgo { background: #ea580c; color: #fff; }
+.bot-chip.openai { background: #059669; color: #fff; }
+.bot-chip.anthropic { background: #b45309; color: #fff; }
+.bot-chip.perplexity { background: #0f766e; color: #fff; }
+.bot-chip.semrush { background: #db2777; color: #fff; }
+.bot-chip.yandex { background: #dc2626; color: #fff; }
+.bot-chip.baidu { background: #7c3aed; color: #fff; }
+.bot-chip.bytespider { background: #111827; color: #fff; }
 .col-time { width: 10.5rem; }
 .col-method { width: 6rem; }
 .col-source { width: 7rem; }
