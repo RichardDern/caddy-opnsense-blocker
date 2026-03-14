@@ -202,7 +202,7 @@ export function loadInitialState(availableSources = []) {
     visibleColumns: loadVisibleColumns(),
     pageSize: PAGE_SIZE_OPTIONS.includes(pageSize) ? pageSize : '25',
     liveUpdates: params.get('live') === '1' ? true : params.get('live') === '0' ? false : loadBooleanPreference(PREF_KEYS.liveUpdates, false),
-    panelOpen: loadBooleanPreference(PREF_KEYS.panelOpen, false),
+    panelOpen: false,
     sortBy: normalizeSortField(params.get('sort_by') || loadStringPreference(PREF_KEYS.sortField, 'time')),
     sortDir: normalizeSortDir(params.get('sort_dir') || loadStringPreference(PREF_KEYS.sortDir, 'desc')),
     page: parsePositiveInt(params.get('page'), 1),
@@ -221,7 +221,6 @@ export function saveFilterPreferences(filters) {
 export function saveViewPreferences(state) {
   saveStringPreference(PREF_KEYS.pageSize, state.pageSize)
   saveBooleanPreference(PREF_KEYS.liveUpdates, state.liveUpdates)
-  saveBooleanPreference(PREF_KEYS.panelOpen, state.panelOpen)
   saveStringPreference(PREF_KEYS.sortField, state.sortBy)
   saveStringPreference(PREF_KEYS.sortDir, state.sortDir)
   saveVisibleColumns(state.visibleColumns)

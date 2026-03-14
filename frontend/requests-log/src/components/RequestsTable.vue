@@ -50,31 +50,31 @@ function visibleColumnCount() {
     <table class="requests-table">
       <thead>
         <tr>
-          <th class="col-tight"><button type="button" class="sort-button" @click="emit('sort', 'time')">Time{{ sortIndicator('time') }}</button></th>
-          <th class="col-fluid"><button type="button" class="sort-button" @click="emit('sort', 'ip')">IP{{ sortIndicator('ip') }}</button></th>
-          <th v-if="visibleColumns.method !== false" class="col-tight"><button type="button" class="sort-button" @click="emit('sort', 'method')">Method{{ sortIndicator('method') }}</button></th>
-          <th v-if="visibleColumns.source !== false" class="col-tight"><button type="button" class="sort-button" @click="emit('sort', 'source')">Source{{ sortIndicator('source') }}</button></th>
-          <th class="col-fluid"><button type="button" class="sort-button" @click="emit('sort', 'request')">Request{{ sortIndicator('request') }}</button></th>
-          <th v-if="visibleColumns.user_agent !== false" class="col-fluid"><button type="button" class="sort-button" @click="emit('sort', 'user_agent')">User-Agent{{ sortIndicator('user_agent') }}</button></th>
-          <th v-if="visibleColumns.status !== false" class="col-tight col-center"><button type="button" class="sort-button" @click="emit('sort', 'status')">Status{{ sortIndicator('status') }}</button></th>
-          <th v-if="visibleColumns.state !== false" class="col-tight"><button type="button" class="sort-button" @click="emit('sort', 'state')">State{{ sortIndicator('state') }}</button></th>
-          <th v-if="visibleColumns.reason !== false" class="col-fluid"><button type="button" class="sort-button" @click="emit('sort', 'reason')">Reason{{ sortIndicator('reason') }}</button></th>
+          <th class="col-tight col-time"><button type="button" class="sort-button" @click="emit('sort', 'time')">Time{{ sortIndicator('time') }}</button></th>
+          <th class="col-fluid col-ip"><button type="button" class="sort-button" @click="emit('sort', 'ip')">IP{{ sortIndicator('ip') }}</button></th>
+          <th v-if="visibleColumns.method !== false" class="col-tight col-method"><button type="button" class="sort-button" @click="emit('sort', 'method')">Method{{ sortIndicator('method') }}</button></th>
+          <th v-if="visibleColumns.source !== false" class="col-tight col-source"><button type="button" class="sort-button" @click="emit('sort', 'source')">Source{{ sortIndicator('source') }}</button></th>
+          <th class="col-fluid col-request"><button type="button" class="sort-button" @click="emit('sort', 'request')">Request{{ sortIndicator('request') }}</button></th>
+          <th v-if="visibleColumns.user_agent !== false" class="col-fluid col-user-agent"><button type="button" class="sort-button" @click="emit('sort', 'user_agent')">User-Agent{{ sortIndicator('user_agent') }}</button></th>
+          <th v-if="visibleColumns.status !== false" class="col-tight col-status col-center"><button type="button" class="sort-button" @click="emit('sort', 'status')">Status{{ sortIndicator('status') }}</button></th>
+          <th v-if="visibleColumns.state !== false" class="col-tight col-state"><button type="button" class="sort-button" @click="emit('sort', 'state')">State{{ sortIndicator('state') }}</button></th>
+          <th v-if="visibleColumns.reason !== false" class="col-fluid col-reason"><button type="button" class="sort-button" @click="emit('sort', 'reason')">Reason{{ sortIndicator('reason') }}</button></th>
           <th v-if="visibleColumns.actions !== false" class="col-actions">Actions</th>
         </tr>
       </thead>
       <tbody v-if="items.length > 0">
         <tr v-for="item in items" :key="item.id">
-          <td class="col-tight mono">{{ formatDate(item.occurred_at) }}</td>
-          <td class="col-fluid mono">
+          <td class="col-tight col-time mono">{{ formatDate(item.occurred_at) }}</td>
+          <td class="col-fluid col-ip mono">
             <a class="ip-link" href="#" :title="item.client_ip || '—'" @click.prevent="emit('open-ip', item.client_ip)">{{ item.client_ip || '—' }}</a>
           </td>
-          <td v-if="visibleColumns.method !== false" class="col-tight"><span :class="['method-pill', methodClass(item.method)]">{{ (item.method || 'OTHER').toUpperCase() }}</span></td>
-          <td v-if="visibleColumns.source !== false" class="col-tight"><span :title="item.source_name || '—'">{{ item.source_name || '—' }}</span></td>
-          <td class="col-fluid mono"><span class="ellipsis" :title="item.uri || '—'">{{ item.uri || '—' }}</span></td>
-          <td v-if="visibleColumns.user_agent !== false" class="col-fluid"><span class="ellipsis" :title="item.user_agent || '—'">{{ item.user_agent || '—' }}</span></td>
-          <td v-if="visibleColumns.status !== false" class="col-tight col-center"><span :class="['status-code', statusCodeClass(item.status)]">{{ item.status || 0 }}</span></td>
-          <td v-if="visibleColumns.state !== false" class="col-tight"><span :class="['state-pill', item.current_state || 'observed']">{{ item.current_state || 'observed' }}</span></td>
-          <td v-if="visibleColumns.reason !== false" class="col-fluid"><span class="ellipsis" :title="item.decision_reason || '—'">{{ item.decision_reason || '—' }}</span></td>
+          <td v-if="visibleColumns.method !== false" class="col-tight col-method"><span :class="['method-pill', methodClass(item.method)]">{{ (item.method || 'OTHER').toUpperCase() }}</span></td>
+          <td v-if="visibleColumns.source !== false" class="col-tight col-source"><span :title="item.source_name || '—'">{{ item.source_name || '—' }}</span></td>
+          <td class="col-fluid col-request mono"><span class="ellipsis" :title="item.uri || '—'">{{ item.uri || '—' }}</span></td>
+          <td v-if="visibleColumns.user_agent !== false" class="col-fluid col-user-agent"><span class="ellipsis" :title="item.user_agent || '—'">{{ item.user_agent || '—' }}</span></td>
+          <td v-if="visibleColumns.status !== false" class="col-tight col-status col-center"><span :class="['status-code', statusCodeClass(item.status)]">{{ item.status || 0 }}</span></td>
+          <td v-if="visibleColumns.state !== false" class="col-tight col-state"><span :class="['state-pill', item.current_state || 'observed']">{{ item.current_state || 'observed' }}</span></td>
+          <td v-if="visibleColumns.reason !== false" class="col-fluid col-reason"><span class="ellipsis" :title="item.decision_reason || '—'">{{ item.decision_reason || '—' }}</span></td>
           <td v-if="visibleColumns.actions !== false" class="col-actions">
             <button
               v-if="item.actions?.can_block || item.actions?.can_unblock"

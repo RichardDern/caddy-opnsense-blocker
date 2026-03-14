@@ -38,12 +38,24 @@ describe('Requests Log app', () => {
   it('does not reuse the legacy auto-refresh preference key', async () => {
     localStorage.setItem('cob.requests.autoRefresh', 'true')
 
-    mount(App, {
+    const wrapper = mount(App, {
       props: { sources: ['main'] },
     })
     await flushAll()
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(EventSourceMock).not.toHaveBeenCalled()
+    expect(wrapper.find('#options-panel').element.open).toBe(false)
+  })
+
+  it('always starts with the filters panel collapsed', async () => {
+    localStorage.setItem('cob.requests.panelOpen', 'true')
+
+    const wrapper = mount(App, {
+      props: { sources: ['main'] },
+    })
+    await flushAll()
+
+    expect(wrapper.find('#options-panel').element.open).toBe(false)
   })
 })

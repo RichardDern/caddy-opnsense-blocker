@@ -6890,7 +6890,7 @@ function Df(e = []) {
 		visibleColumns: xf(),
 		pageSize: ff.includes(a) ? a : "25",
 		liveUpdates: t.get("live") === "1" ? !0 : t.get("live") === "0" ? !1 : _f($.liveUpdates, !1),
-		panelOpen: _f($.panelOpen, !1),
+		panelOpen: !1,
 		sortBy: Tf(t.get("sort_by") || yf($.sortField, "time")),
 		sortDir: Ef(t.get("sort_dir") || yf($.sortDir, "desc")),
 		page: wf(t.get("page"), 1)
@@ -6900,7 +6900,7 @@ function Of(e) {
 	gf($.source, e.source), gf($.method, e.method), gf($.status, e.status), gf($.state, e.state), gf($.bot, e.bot), gf($.userAgent, e.userAgent);
 }
 function kf(e) {
-	bf($.pageSize, e.pageSize), vf($.liveUpdates, e.liveUpdates), vf($.panelOpen, e.panelOpen), bf($.sortField, e.sortBy), bf($.sortDir, e.sortDir), Sf(e.visibleColumns);
+	bf($.pageSize, e.pageSize), vf($.liveUpdates, e.liveUpdates), bf($.sortField, e.sortBy), bf($.sortDir, e.sortDir), Sf(e.visibleColumns);
 }
 function Af(e) {
 	return {
@@ -6970,45 +6970,45 @@ function Rf(e) {
 }
 //#endregion
 //#region frontend/requests-log/src/components/RequestsTable.vue
-var zf = { class: "table-shell" }, Bf = { class: "requests-table" }, Vf = { class: "col-tight" }, Hf = { class: "col-fluid" }, Uf = {
+var zf = { class: "table-shell" }, Bf = { class: "requests-table" }, Vf = { class: "col-tight col-time" }, Hf = { class: "col-fluid col-ip" }, Uf = {
 	key: 0,
-	class: "col-tight"
+	class: "col-tight col-method"
 }, Wf = {
 	key: 1,
-	class: "col-tight"
-}, Gf = { class: "col-fluid" }, Kf = {
+	class: "col-tight col-source"
+}, Gf = { class: "col-fluid col-request" }, Kf = {
 	key: 2,
-	class: "col-fluid"
+	class: "col-fluid col-user-agent"
 }, qf = {
 	key: 3,
-	class: "col-tight col-center"
+	class: "col-tight col-status col-center"
 }, Jf = {
 	key: 4,
-	class: "col-tight"
+	class: "col-tight col-state"
 }, Yf = {
 	key: 5,
-	class: "col-fluid"
+	class: "col-fluid col-reason"
 }, Xf = {
 	key: 6,
 	class: "col-actions"
-}, Zf = { key: 0 }, Qf = { class: "col-tight mono" }, $f = { class: "col-fluid mono" }, ep = ["title", "onClick"], tp = {
+}, Zf = { key: 0 }, Qf = { class: "col-tight col-time mono" }, $f = { class: "col-fluid col-ip mono" }, ep = ["title", "onClick"], tp = {
 	key: 0,
-	class: "col-tight"
+	class: "col-tight col-method"
 }, np = {
 	key: 1,
-	class: "col-tight"
-}, rp = ["title"], ip = { class: "col-fluid mono" }, ap = ["title"], op = {
+	class: "col-tight col-source"
+}, rp = ["title"], ip = { class: "col-fluid col-request mono" }, ap = ["title"], op = {
 	key: 2,
-	class: "col-fluid"
+	class: "col-fluid col-user-agent"
 }, sp = ["title"], cp = {
 	key: 3,
-	class: "col-tight col-center"
+	class: "col-tight col-status col-center"
 }, lp = {
 	key: 4,
-	class: "col-tight"
+	class: "col-tight col-state"
 }, up = {
 	key: 5,
-	class: "col-fluid"
+	class: "col-fluid col-reason"
 }, dp = ["title"], fp = {
 	key: 6,
 	class: "col-actions"
