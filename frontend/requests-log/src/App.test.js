@@ -18,6 +18,14 @@ describe('Requests Log app', () => {
   let fetchMock
   let EventSourceMock
 
+  function deferredResponse() {
+    let resolve
+    const promise = new Promise(r => {
+      resolve = r
+    })
+    return { promise, resolve }
+  }
+
   beforeEach(() => {
     localStorage.clear()
     window.history.replaceState({}, '', '/requests')
@@ -57,5 +65,21 @@ describe('Requests Log app', () => {
     await flushAll()
 
     expect(wrapper.find('#options-panel').element.open).toBe(false)
+  })
+
+  it('does not show a loading status line above the table while fetching', async () => {
+    const pending = deferredResponse()
+    fetchMock = vi.fn(() => pending.promise)
+    vi.stubGlobal('fetch', fetchMock)
+
+    const wrapper = mount(App, {
+      props: { sources: ['main'] },
+    })
+
+    await Promise.resolve()
+    expect(wrapper.find('#table-status').exists()).toBe(false)
+
+    pending.resolve(okResponse({ items: [], total_items: 0, page: 1, last_page: 1 }))
+    await flushAll()
   })
 })

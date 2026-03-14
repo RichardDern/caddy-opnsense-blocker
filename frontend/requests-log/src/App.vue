@@ -104,7 +104,7 @@ function applySnapshot(payload, { resetPage = false } = {}) {
 async function loadSnapshot({ resetPage = false, silent = false } = {}) {
   if (!silent) {
     loading.value = true
-    statusMessage.value = 'Loading requests…'
+    statusMessage.value = ''
   }
   try {
     const response = await fetch(buildEventsURL(tableState.value, false), {
@@ -374,7 +374,7 @@ onBeforeUnmount(() => {
           <button type="button" class="secondary" @click="refreshNow">Refresh now</button>
         </div>
       </div>
-      <div id="table-status" class="muted">{{ statusMessage }}</div>
+      <div v-if="statusMessage" id="table-status" class="muted">{{ statusMessage }}</div>
       <RequestsPager :current-page="currentPage" :last-page="lastPage" :total-items="totalItems" :page-size="pagerPageSize" @change-page="changePage" />
       <RequestsTable
         :items="items"

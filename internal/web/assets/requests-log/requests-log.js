@@ -7257,10 +7257,11 @@ var Hf = { class: "table-shell" }, Uf = { class: "requests-table" }, Wf = { clas
 		}, N(e.loading ? "Loading requests…" : "No requests match the current filters in the last 24 hours."), 9, Sp)])]))])]));
 	}
 }, wp = { class: "requests-log-view" }, Tp = ["open"], Ep = { class: "controls-body" }, Dp = { class: "filters-grid" }, Op = { class: "field" }, kp = ["value"], Ap = { class: "field" }, jp = ["value"], Mp = { class: "field" }, Np = ["label"], Pp = ["value"], Fp = { class: "field" }, Ip = ["value"], Lp = { class: "field" }, Rp = ["value"], zp = { class: "field" }, Bp = ["value"], Vp = { class: "field" }, Hp = ["value"], Up = { class: "field inline-toggle" }, Wp = { class: "field columns-field" }, Gp = { class: "columns-grid" }, Kp = { class: "column-chip" }, qp = { class: "column-chip" }, Jp = { class: "column-chip" }, Yp = { class: "column-chip" }, Xp = { class: "column-chip" }, Zp = { class: "column-chip" }, Qp = { class: "column-chip" }, $p = { class: "panel table-panel" }, em = {
+	key: 0,
 	id: "table-status",
 	class: "muted"
 }, tm = {
-	key: 0,
+	key: 1,
 	class: "muted error-text"
 }, nm = {
 	__name: "App",
@@ -7306,7 +7307,7 @@ var Hf = { class: "table-shell" }, Uf = { class: "requests-table" }, Wf = { clas
 			d.value = Array.isArray(e?.items) ? e.items : Array.isArray(e?.data) ? e.data : [], f.value = Number(e?.total_items || 0), p.value = Math.max(1, Number(e?.last_page || 1)), t ? u.value = 1 : Number(e?.page || 0) > 0 && (u.value = Number(e.page)), u.value > p.value && (u.value = p.value), u.value < 1 && (u.value = 1), g.value = "", h.value = "", b();
 		}
 		async function C({ resetPage: e = !1, silent: t = !1 } = {}) {
-			t || (m.value = !0, h.value = "Loading requests…");
+			t || (m.value = !0, h.value = "");
 			try {
 				let t = await fetch(Nf(y.value, !1), { headers: { Accept: "application/json" } }), n = await t.json().catch(() => ({}));
 				if (!t.ok) throw Error(n.error || "Unable to load requests.");
@@ -7577,7 +7578,7 @@ var Hf = { class: "table-shell" }, Uf = { class: "requests-table" }, Wf = { clas
 				class: "secondary",
 				onClick: O
 			}, "Refresh now")])]),
-			V("div", em, N(h.value), 1),
+			h.value ? (z(), B("div", em, N(h.value), 1)) : U("", !0),
 			H(rf, {
 				"current-page": u.value,
 				"last-page": p.value,
