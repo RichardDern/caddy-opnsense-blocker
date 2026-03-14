@@ -1,5 +1,5 @@
 <script setup>
-import { botChipClass, botChipTitle, formatDate, methodClass, statusCodeClass } from '../lib/requests-log'
+import { formatDate, methodClass, statusCodeClass } from '../lib/requests-log'
 
 const props = defineProps({
   items: { type: Array, required: true },
@@ -66,10 +66,7 @@ function visibleColumnCount() {
         <tr v-for="item in items" :key="item.id">
           <td class="col-tight mono">{{ formatDate(item.occurred_at) }}</td>
           <td class="col-fluid mono">
-            <div class="ip-cell">
-              <span v-if="item.bot" :class="['bot-chip', ...botChipClass(item.bot)]" :title="botChipTitle(item.bot)">{{ item.bot.icon || item.bot.name?.slice(0, 1) || 'B' }}</span>
-              <a class="ip-link" href="#" :title="item.client_ip || '—'" @click.prevent="emit('open-ip', item.client_ip)">{{ item.client_ip || '—' }}</a>
-            </div>
+            <a class="ip-link" href="#" :title="item.client_ip || '—'" @click.prevent="emit('open-ip', item.client_ip)">{{ item.client_ip || '—' }}</a>
           </td>
           <td v-if="visibleColumns.method !== false" class="col-tight"><span :class="['method-pill', methodClass(item.method)]">{{ (item.method || 'OTHER').toUpperCase() }}</span></td>
           <td v-if="visibleColumns.source !== false" class="col-tight"><span :title="item.source_name || '—'">{{ item.source_name || '—' }}</span></td>

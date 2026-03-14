@@ -58,7 +58,7 @@ const PREF_KEYS = Object.freeze({
   bot: 'cob.requests.botFilter',
   userAgent: 'cob.requests.userAgent',
   pageSize: 'cob.requests.pageSizeTabulator',
-  liveUpdates: 'cob.requests.autoRefresh',
+  liveUpdates: 'cob.requests.liveUpdates',
   panelOpen: 'cob.requests.panelOpen',
   sortField: 'cob.requests.sortField',
   sortDir: 'cob.requests.sortDirTabulator',
@@ -330,33 +330,4 @@ export function statusCodeClass(value) {
     return 'client-error'
   }
   return ''
-}
-
-export function botChipClass(bot) {
-  const classes = []
-  if (!bot) {
-    return classes
-  }
-  classes.push(bot.verified ? 'verified' : 'hint')
-  switch (String(bot.provider_id || '').toLowerCase()) {
-    case 'googlebot': classes.push('google'); break
-    case 'bingbot': classes.push('bing'); break
-    case 'applebot': classes.push('apple'); break
-    case 'duckduckbot': classes.push('duckduckgo'); break
-    case 'facebookexternalhit': classes.push('meta'); break
-    case 'barkrowler': classes.push('babbar'); break
-    case 'gptbot':
-    case 'chatgpt-user':
-    case 'openai-searchbot': classes.push('openai'); break
-    case 'perplexitybot': classes.push('perplexity'); break
-    case 'yandexbot': classes.push('yandex'); break
-  }
-  return classes
-}
-
-export function botChipTitle(bot) {
-  if (!bot) {
-    return ''
-  }
-  return `${bot.name || 'Bot'}${bot.verified ? '' : ' (possible)'}`
 }
