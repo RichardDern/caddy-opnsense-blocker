@@ -4,11 +4,15 @@
   "description": "Frontend vendor asset management for caddy-opnsense-blocker",
   "packageManager": "npm@10.9.4",
   "scripts": {
-    "vendor:sync": "node scripts/sync-web-vendors.mjs"
+    "vendor:sync": "node scripts/sync-web-vendors.mjs",
+    "requests-log:build": "vite build --config frontend/requests-log/vite.config.mjs",
+    "web:build": "npm run vendor:sync && npm run requests-log:build"
   },
   "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.5",
     "chart.js": "^4.5.1",
-    "simple-datatables": "^9.2.2",
-    "tabulator-tables": "^6.3.1"
+    "tabulator-tables": "^6.3.1",
+    "vite": "^8.0.0",
+    "vue": "^3.5.30"
   }
 }
