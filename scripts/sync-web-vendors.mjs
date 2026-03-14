@@ -31,17 +31,6 @@ async function main() {
     'Generated from npm package tabulator-tables.',
   );
 
-  await copyAsset(
-    resolve(rootDir, 'node_modules/chart.js/dist/chart.umd.min.js'),
-    resolve(rootDir, 'internal/web/assets/chartjs/chart.umd.min.js'),
-    '/* Generated from npm package chart.js. Run npm run vendor:sync to refresh. */',
-  );
-  await copyAsset(
-    resolve(rootDir, 'node_modules/chart.js/LICENSE.md'),
-    resolve(rootDir, 'internal/web/assets/chartjs/LICENSE-chartjs'),
-    'Generated from npm package chart.js.',
-  );
-
 }
 
 main().catch(error => {

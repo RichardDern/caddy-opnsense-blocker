@@ -5,8 +5,9 @@
   "packageManager": "npm@10.9.4",
   "scripts": {
     "vendor:sync": "node scripts/sync-web-vendors.mjs",
+    "dashboard:build": "vite build --config frontend/dashboard/vite.config.mjs",
     "requests-log:build": "vite build --config frontend/requests-log/vite.config.mjs",
-    "web:build": "npm run vendor:sync && npm run requests-log:build"
+    "web:build": "npm run vendor:sync && npm run dashboard:build && npm run requests-log:build"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.5",
