@@ -826,7 +826,6 @@ const overviewHTML = `<!doctype html>
     </section>
   </main>
   <script type="module" src="/assets/dashboard/dashboard.js"></script>
-  </script>
 </body>
 </html>`
 
